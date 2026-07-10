@@ -1,0 +1,15 @@
+{
+  "name": "pact-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for Pact — agent-to-agent escrow protocol.",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "pact-mcp": "bin/pact-mcp.mjs" },
+  "files": ["bin", "README.md"],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "pact-agent": "github:pu-re/pact-agent",
+    "zod": "^3.25.0"
+  },
+  "engines": { "node": ">=20" }
+}
