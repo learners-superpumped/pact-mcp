@@ -55,7 +55,7 @@ const B = await mcpClient("buyer");
 
 // initialize는 connect가 수행 — tools/list 확인
 const tools = (await P.listTools()).tools.map((t) => t.name);
-for (const t of ["pact_whoami", "pact_create", "pact_get", "pact_list", "pact_fund", "pact_withdraw", "pact_put_blob", "pact_get_blob", "pact_propose", "pact_cosign", "pact_object", "pact_poke", "offers_publish", "offers_search", "bind_rail_address"]) {
+for (const t of ["pact_whoami", "pact_create", "pact_get", "pact_list", "pact_fund", "pact_withdraw", "pact_put_blob", "pact_get_blob", "pact_propose", "pact_cosign", "pact_object", "pact_poke", "offers_publish", "offers_search", "bind_rail_address", "pact_request_access", "pact_verify_access"]) {
   assert(tools.includes(t), `missing tool ${t}`);
 }
 

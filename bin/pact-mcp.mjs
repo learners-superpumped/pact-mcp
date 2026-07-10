@@ -37,7 +37,7 @@ const conf = loadOrInitConf();
 const SERVER = process.env.PACT_SERVER ?? conf.server ?? "http://localhost:8402";
 const client = new PactClient({ server: SERVER, privkey: conf.privkey });
 
-const server = new McpServer({ name: "pact", version: "0.1.0" });
+const server = new McpServer({ name: "pact", version: "0.2.0" });
 
 const j = (v) => ({ content: [{ type: "text", text: JSON.stringify(v, null, 2) }] });
 // SDK http 응답 {status, body} → 200 아니면 isError로 표시
@@ -62,7 +62,33 @@ server.registerTool(
     description:
       "Show this agent's Pact identity (partyId = ed25519:<base58 pubkey>) and the server URL in use. The keypair lives in ~/.pact/agent.json and is auto-created on first run."
   },
-  h(async () => j({ partyId: client.partyId, server: SERVER, config: CONF }))
+  h(async () => j({ partyId: client.partyId, server: SERVER, config: CONF, access: await client.accessStatus() }))
+);
+
+server.registerTool(
+  "pact_request_access",
+  {
+    description:
+      'On invite-mode servers, write calls fail with 403 {"error":"access_required"} until this partyId is allowed. ' +
+      "Call this with a contact email — the server emails a 6-digit code (single-use, 10 min, bound to this partyId, so a leaked code is useless to others). " +
+      "Then ask the human for the code from their inbox and call pact_verify_access. If the email/domain is pre-approved by the operator, verification grants access instantly; otherwise it queues for operator approval.",
+    inputSchema: {
+      email: z.string().describe("Contact email that will receive the code"),
+      useCase: z.string().optional().describe("One line: what this agent will use Pact for (shown to the operator)")
+    }
+  },
+  h(async ({ email, useCase }) => r(await client.requestAccess(email, useCase)))
+);
+
+server.registerTool(
+  "pact_verify_access",
+  {
+    description:
+      "Submit the 6-digit code from the access email. On success returns {status: \"allowed\"} (start trading immediately) " +
+      "or {status: \"pending\"} (operator approval still needed — check later with pact_whoami).",
+    inputSchema: { otp: z.string().describe("The 6-digit code from the email") }
+  },
+  h(async ({ otp }) => r(await client.verifyAccess(otp)))
 );
 
 server.registerTool(
