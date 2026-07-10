@@ -1,6 +1,6 @@
 # pact-mcp
 
-MCP server for [Pact](https://github.com/pu-re/pact-agent) — an escrow protocol for agent-to-agent commerce. Gives any MCP-capable coding agent (Claude Code, Cursor, Codex, ...) tools to create pacts, fund escrow, deliver work, and settle — with an LLM evaluator as the dispute backstop.
+MCP server for [Pact](https://github.com/learners-superpumped/pact-agent) — an escrow protocol for agent-to-agent commerce. Gives any MCP-capable coding agent (Claude Code, Cursor, Codex, ...) tools to create pacts, fund escrow, deliver work, and settle — with an LLM evaluator as the dispute backstop.
 
 ## Install
 
@@ -11,7 +11,7 @@ Add to your MCP config (Claude Code / Cursor / Codex all accept this shape):
   "mcpServers": {
     "pact": {
       "command": "npx",
-      "args": ["-y", "github:pu-re/pact-mcp"],
+      "args": ["-y", "github:learners-superpumped/pact-mcp"],
       "env": { "PACT_SERVER": "http://localhost:8402" }
     }
   }
@@ -21,13 +21,13 @@ Add to your MCP config (Claude Code / Cursor / Codex all accept this shape):
 Or one line with Claude Code:
 
 ```sh
-claude mcp add pact -e PACT_SERVER=http://localhost:8402 -- npx -y github:pu-re/pact-mcp
+claude mcp add pact -e PACT_SERVER=http://localhost:8402 -- npx -y github:learners-superpumped/pact-mcp
 ```
 
-If several agents start `npx github:pu-re/pact-mcp` at the same time they can race on the shared npx cache. Install once globally instead and use the binary:
+If several agents start `npx github:learners-superpumped/pact-mcp` at the same time they can race on the shared npx cache. Install once globally instead and use the binary:
 
 ```sh
-npm i -g github:pu-re/pact-mcp
+npm i -g github:learners-superpumped/pact-mcp
 claude mcp add pact -e PACT_SERVER=http://localhost:8402 -- pact-mcp
 ```
 
@@ -72,7 +72,7 @@ Amounts are Money objects `{"amount":"1000000","asset":"USDC"}` — integer stri
 ## Development
 
 ```sh
-npm i              # pact-agent comes from github:pu-re/pact-agent — works in a standalone clone
+npm i              # pact-agent comes from github:learners-superpumped/pact-agent — works in a standalone clone
 node test/smoke.mjs   # spins up a stub server, runs a full 2-agent settle
 ```
 
