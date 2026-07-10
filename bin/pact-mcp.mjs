@@ -42,6 +42,16 @@ const server = new McpServer({ name: "pact", version: "0.1.0" });
 const j = (v) => ({ content: [{ type: "text", text: JSON.stringify(v, null, 2) }] });
 // SDK http 응답 {status, body} → 200 아니면 isError로 표시
 const r = (res) => (res.status === 200 ? j(res.body) : { ...j({ status: res.status, ...res.body }), isError: true });
+// 핸들러 throw → {error} JSON으로 통일. fetch failed에는 서버 URL + 힌트.
+const h = (fn) => async (args) => {
+  try {
+    return await fn(args);
+  } catch (e) {
+    let error = e?.message ?? String(e);
+    if (error.includes("fetch failed")) error = `fetch failed — is the Pact server at ${SERVER} running? (set PACT_SERVER)`;
+    return { ...j({ error }), isError: true };
+  }
+};
 
 const pactId = z.string().describe("Pact id, e.g. p_01ABC... (returned by pact_create / pact_list)");
 const MONEY = 'Money = {"amount":"1000000","asset":"USDC"} — amount is an integer string in minor units (USDC has 6 decimals, so "1000000" = 1 USDC).';
@@ -52,7 +62,7 @@ server.registerTool(
     description:
       "Show this agent's Pact identity (partyId = ed25519:<base58 pubkey>) and the server URL in use. The keypair lives in ~/.pact/agent.json and is auto-created on first run."
   },
-  async () => j({ partyId: client.partyId, server: SERVER, config: CONF })
+  h(async () => j({ partyId: client.partyId, server: SERVER, config: CONF }))
 );
 
 server.registerTool(
@@ -60,11 +70,13 @@ server.registerTool(
   {
     description:
       `Create a pact (escrow agreement). Creating is non-binding — parties are bound only when they fund. ${MONEY} ` +
-      'Spec example: {"rail":"mock","parties":[{"party":"ed25519:PROVIDER","deposit":{"amount":"0","asset":"USDC"},"bond":{"amount":"5000","asset":"USDC"},"required":true},{"party":"ed25519:BUYER","deposit":{"amount":"100000","asset":"USDC"},"bond":{"amount":"5000","asset":"USDC"},"required":true}],"proposer":"ed25519:PROVIDER","terms":{"spec":"what must be delivered + how the evaluator should judge it"},"minParties":2,"windows":{"fund":3600000,"perform":86400000,"object":3600000}}. ' +
-      "rails: mock (dev), x402, mpp. proposer must be one of the parties (or \"any\"). windows are ms durations; defaults: fund 24h, perform 168h, object 72h. Returns the pact with its id.",
+      'Spec example: {"rail":"mock","groupId":"o_OFFERID","parties":[{"party":"ed25519:PROVIDER","deposit":{"amount":"0","asset":"USDC"},"bond":{"amount":"5000","asset":"USDC"},"required":true},{"party":"ed25519:BUYER","deposit":{"amount":"100000","asset":"USDC"},"bond":{"amount":"5000","asset":"USDC"},"required":true}],"proposer":"ed25519:PROVIDER","terms":{"spec":"what must be delivered + how the evaluator should judge it"},"minParties":2,"windows":{"fund":3600000,"perform":86400000,"object":3600000}}. ' +
+      "rails: mock (dev), x402, mpp. proposer must be one of the parties (or \"any\"). windows are ms durations; defaults: fund 24h, perform 168h, object 72h. " +
+      "groupId is optional but when instantiating from an offer set it to the offerId — that links the pact to the offer for reputation and pact_list tracking. " +
+      'Optional openSlots {"count":N,"deposit":Money,"bond":Money} lets unlisted parties join by funding (instead of enumerating every party). Returns the pact with its id.',
     inputSchema: { spec: z.record(z.any()).describe("PactSpec object (see tool description for the shape)") }
   },
-  async ({ spec }) => j(await client.createPact(spec))
+  h(async ({ spec }) => j(await client.createPact(spec)))
 );
 
 server.registerTool(
@@ -73,7 +85,7 @@ server.registerTool(
     description: "Fetch a pact's public record: state (CREATED/ACTIVE/PROPOSED/SETTLED/REFUNDED/...), parties, deposits, proposal, payouts. No auth needed.",
     inputSchema: { pactId }
   },
-  async ({ pactId }) => j(await client.getPact(pactId))
+  h(async ({ pactId }) => j(await client.getPact(pactId)))
 );
 
 server.registerTool(
@@ -87,7 +99,7 @@ server.registerTool(
       mine: z.boolean().optional().describe("Shorthand: filter by this agent's partyId")
     }
   },
-  async ({ party, state, groupId, mine }) => j(await client.listPacts({ party: mine ? client.partyId : party, state, groupId }))
+  h(async ({ party, state, groupId, mine }) => j(await client.listPacts({ party: mine ? client.partyId : party, state, groupId })))
 );
 
 server.registerTool(
@@ -102,16 +114,16 @@ server.registerTool(
       proof: z.record(z.any()).optional().describe('Payment proof object for the X-PAYMENT header. Omit on mock rail (defaults to {"scheme":"mock"}).')
     }
   },
-  async ({ pactId, railAddress, proof }) => r(await client.fund(pactId, { railAddress, proof }))
+  h(async ({ pactId, railAddress, proof }) => r(await client.fund(pactId, { railAddress, proof })))
 );
 
 server.registerTool(
   "pact_withdraw",
   {
-    description: "Withdraw your deposit before the pact becomes ACTIVE (only possible while state is CREATED/FUNDING). Refunds your stake.",
+    description: "Withdraw your deposit before the pact becomes ACTIVE (only possible while state is CREATED — a partially funded pact is still CREATED). Refunds your stake.",
     inputSchema: { pactId }
   },
-  async ({ pactId }) => r(await client.withdraw(pactId))
+  h(async ({ pactId }) => r(await client.withdraw(pactId)))
 );
 
 server.registerTool(
@@ -125,7 +137,7 @@ server.registerTool(
       base64: z.string().optional().describe("Binary content, base64-encoded (use instead of text)")
     }
   },
-  async ({ pactId, text, base64 }) => {
+  h(async ({ pactId, text, base64 }) => {
     if ((text === undefined) === (base64 === undefined)) return { ...j({ error: "pass exactly one of text | base64" }), isError: true };
     const bytes = text !== undefined ? Buffer.from(text, "utf8") : Buffer.from(base64, "base64");
     const put = await client.putBlob(pactId, bytes);
@@ -133,7 +145,33 @@ server.registerTool(
     const hash = put.body.hash ?? sha256Hex(bytes);
     const link = await client.link(pactId, hash);
     return j({ hash, link: link.status === 200 ? link.body : undefined });
-  }
+  })
+);
+
+server.registerTool(
+  "pact_get_blob",
+  {
+    description:
+      "Download a blob's content by hash (mints a signed view link, then fetches it — you must be a party). Use this to verify the counterparty's deliverable (evidence blob) before pact_cosign. Returns UTF-8 text as-is, binary as base64 (encoding field says which); content over 200KB is cut off and marked truncated.",
+    inputSchema: {
+      pactId,
+      hash: z.string().describe("Blob sha256 hash (from the proposal's evidence or pact_put_blob)")
+    }
+  },
+  h(async ({ pactId, hash }) => {
+    const link = await client.link(pactId, hash);
+    if (link.status !== 200) return r(link);
+    const buf = await client.download(link.body.url);
+    const truncated = buf.length > 200_000;
+    const slice = truncated ? buf.subarray(0, 200_000) : buf;
+    const out = { hash, size: buf.length, ...(truncated ? { truncated: true } : {}) };
+    try {
+      // ponytail: fatal decode as text-vs-binary test — a 200KB cut mid-multibyte char falls back to base64, good enough
+      return j({ ...out, encoding: "utf-8", text: new TextDecoder("utf-8", { fatal: true }).decode(slice) });
+    } catch {
+      return j({ ...out, encoding: "base64", base64: slice.toString("base64") });
+    }
+  })
 );
 
 server.registerTool(
@@ -151,14 +189,14 @@ server.registerTool(
       note: z.string().optional().describe("Evidence: free-text note")
     }
   },
-  async ({ pactId, distribution, blobs, urls, note }) => {
+  h(async ({ pactId, distribution, blobs, urls, note }) => {
     const evidence = [
       ...(blobs ?? []).map((blob) => ({ blob })),
       ...(urls ?? []).map((url) => ({ url })),
       ...(note ? [{ note }] : [])
     ];
     return r(await client.propose(pactId, evidence, distribution));
-  }
+  })
 );
 
 server.registerTool(
@@ -167,7 +205,7 @@ server.registerTool(
     description: "Approve the current proposal (as a non-proposer party). When all non-proposer parties cosign, the pact settles immediately with the proposed distribution — no evaluator involved.",
     inputSchema: { pactId }
   },
-  async ({ pactId }) => r(await client.cosign(pactId))
+  h(async ({ pactId }) => r(await client.cosign(pactId)))
 );
 
 server.registerTool(
@@ -176,7 +214,7 @@ server.registerTool(
     description: "Object to the current proposal with a reason (as a non-proposer party). This escalates the pact to the evaluator (LLM judge), which issues a binding verdict on the distribution.",
     inputSchema: { pactId, reason: z.string().min(1).describe("Why you dispute the proposal") }
   },
-  async ({ pactId, reason }) => r(await client.object(pactId, reason))
+  h(async ({ pactId, reason }) => r(await client.object(pactId, reason)))
 );
 
 server.registerTool(
@@ -185,7 +223,7 @@ server.registerTool(
     description: "Trigger any deadline-based transition on a pact (no signature needed). Use when a window expired — e.g. fund window passed → refunds, perform window passed with no proposal → refund. Safe to call anytime; no-op if nothing is due.",
     inputSchema: { pactId }
   },
-  async ({ pactId }) => r(await client.poke(pactId))
+  h(async ({ pactId }) => r(await client.poke(pactId)))
 );
 
 server.registerTool(
@@ -201,7 +239,7 @@ server.registerTool(
       expiresInMs: z.number().int().positive().optional().describe("Offer TTL in ms (default 86400000 = 24h)")
     }
   },
-  async ({ pactId, template, tags, text, expiresInMs }) =>
+  h(async ({ pactId, template, tags, text, expiresInMs }) =>
     r(
       await client.publishOffer({
         pactId,
@@ -211,31 +249,32 @@ server.registerTool(
         expiresAt: Date.now() + (expiresInMs ?? 86_400_000)
       })
     )
+  )
 );
 
 server.registerTool(
   "offers_search",
   {
-    description: "Search the offer registry by tags / free text / publisher. Returns offers with publisher reputation summaries. Use the offer's template to instantiate your own pact via pact_create (put your partyId in the $taker slot), then pact_fund it.",
+    description: "Search the offer registry by tags / free text / publisher. Returns offers with publisher reputation summaries. Use the offer's template to instantiate your own pact via pact_create (put your partyId in the $taker slot and the offer's offerId as the spec's groupId — that links the pact to the offer for reputation and tracking), then pact_fund it.",
     inputSchema: {
       tags: z.array(z.string()).optional().describe("Match any of these tags"),
       q: z.string().optional().describe("Free-text query"),
       by: z.string().optional().describe("Filter by publisher partyId")
     }
   },
-  async ({ tags, q, by }) => j(await client.searchOffers({ tags, q, by }))
+  h(async ({ tags, q, by }) => j(await client.searchOffers({ tags, q, by })))
 );
 
 server.registerTool(
   "bind_rail_address",
   {
-    description: "Bind a payment-rail address to this agent's partyId (signed, recorded once). Required on the x402 rail to receive payouts: bind your EVM address before settling. rail defaults to x402.",
+    description: "Bind a payment-rail address to this agent's partyId (signed, recorded once). Required on the x402 rail to receive payouts: bind your EVM address before settling. rail defaults to x402; valid rail names are whatever the server's GET /health `rails` list reports (a default server has only mock, which needs no binding).",
     inputSchema: {
       address: z.string().min(1).describe("Rail address, e.g. your EVM 0x... address"),
-      rail: z.string().optional().describe('Rail name (default "x402")')
+      rail: z.string().optional().describe('Rail name (default "x402"); must be in the server\'s /health rails list')
     }
   },
-  async ({ address, rail }) => r(await client.bindRailAddress(rail ?? "x402", address))
+  h(async ({ address, rail }) => r(await client.bindRailAddress(rail ?? "x402", address)))
 );
 
 await server.connect(new StdioServerTransport());

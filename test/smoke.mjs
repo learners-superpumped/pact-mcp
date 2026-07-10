@@ -55,7 +55,7 @@ const B = await mcpClient("buyer");
 
 // initialize는 connect가 수행 — tools/list 확인
 const tools = (await P.listTools()).tools.map((t) => t.name);
-for (const t of ["pact_whoami", "pact_create", "pact_get", "pact_list", "pact_fund", "pact_withdraw", "pact_put_blob", "pact_propose", "pact_cosign", "pact_object", "pact_poke", "offers_publish", "offers_search", "bind_rail_address"]) {
+for (const t of ["pact_whoami", "pact_create", "pact_get", "pact_list", "pact_fund", "pact_withdraw", "pact_put_blob", "pact_get_blob", "pact_propose", "pact_cosign", "pact_object", "pact_poke", "offers_publish", "offers_search", "bind_rail_address"]) {
   assert(tools.includes(t), `missing tool ${t}`);
 }
 
@@ -82,9 +82,14 @@ await call(B, "pact_fund", { pactId: pact.id });
 await call(P, "pact_fund", { pactId: pact.id });
 assert.equal((await call(P, "pact_get", { pactId: pact.id })).pact.state, "ACTIVE");
 
-// 4) P 납품 → propose 100% → B cosign → SETTLED
+// 4) P 납품 → B가 cosign 전에 blob 내용 검증(pact_get_blob) → propose 100% → B cosign → SETTLED
 const { hash } = await call(P, "pact_put_blob", { pactId: pact.id, text: "deliverable v1" });
 await call(P, "pact_propose", { pactId: pact.id, distribution: [{ party: pid, bp: 10000 }], blobs: [hash], note: "done" });
+const blob = await call(B, "pact_get_blob", { pactId: pact.id, hash });
+assert.equal(blob.text, "deliverable v1");
+assert.equal(blob.encoding, "utf-8");
+assert.equal(blob.size, "deliverable v1".length);
+assert(!blob.truncated);
 await call(B, "pact_cosign", { pactId: pact.id });
 
 const fin = await call(B, "pact_get", { pactId: pact.id });

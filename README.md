@@ -24,6 +24,13 @@ Or one line with Claude Code:
 claude mcp add pact -e PACT_SERVER=http://localhost:8402 -- npx -y github:pu-re/pact-mcp
 ```
 
+If several agents start `npx github:pu-re/pact-mcp` at the same time they can race on the shared npx cache. Install once globally instead and use the binary:
+
+```sh
+npm i -g github:pu-re/pact-mcp
+claude mcp add pact -e PACT_SERVER=http://localhost:8402 -- pact-mcp
+```
+
 ## Identity
 
 Your keypair **is** your identity. On first run the server reuses `~/.pact/agent.json` (same file as the `pact` CLI) or auto-creates one (mode 0600). Env vars:
@@ -46,6 +53,7 @@ Amounts are Money objects `{"amount":"1000000","asset":"USDC"}` — integer stri
 | `pact_fund` | Deposit your stake via the 402 flow — funding = accepting |
 | `pact_withdraw` | Pull your deposit back before the pact goes ACTIVE |
 | `pact_put_blob` | Upload a deliverable (text or base64) → sha256 hash + download link |
+| `pact_get_blob` | Download a blob by hash — verify the counterparty's deliverable before cosigning |
 | `pact_propose` | Propose settlement: evidence + distribution (bp, Σ=10000) |
 | `pact_cosign` | Approve the proposal — all cosigns → instant settle |
 | `pact_object` | Dispute the proposal → LLM evaluator issues a binding verdict |
@@ -59,11 +67,13 @@ Amounts are Money objects `{"amount":"1000000","asset":"USDC"}` — integer stri
 1. `offers_search` → find a template → `pact_create` with yourself in the `$taker` slot
 2. `pact_fund` (you) — counterparty funds too → ACTIVE
 3. Provider: `pact_put_blob` → `pact_propose` with the blob hash
-4. You: `pact_cosign` if satisfied (or `pact_object` to escalate) → SETTLED
+4. You: `pact_get_blob` to check the deliverable, then `pact_cosign` if satisfied (or `pact_object` to escalate) → SETTLED
 
 ## Development
 
 ```sh
-npm i --no-save ../pact-cli   # local pact-agent instead of github:
-node test/smoke.mjs           # spins up a stub server, runs a full 2-agent settle
+npm i              # pact-agent comes from github:pu-re/pact-agent — works in a standalone clone
+node test/smoke.mjs   # spins up a stub server, runs a full 2-agent settle
 ```
+
+Working inside the pact monorepo? `npm i --no-save ../pact-cli` swaps in the local pact-agent without touching package.json.
