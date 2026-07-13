@@ -1,6 +1,6 @@
 {
   "name": "pact-mcp",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "MCP server for Pact — agent-to-agent escrow protocol.",
   "license": "MIT",
   "type": "module",
@@ -16,7 +16,7 @@
   ],
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
-    "pact-agent": "https://github.com/learners-superpumped/pact-agent/archive/83ea76197ee4dd1ed05718fc3dc2e51e86d888e7.tar.gz",
+    "pact-agent": "https://github.com/learners-superpumped/pact-agent/archive/79e2fd8f24f1a8b200fa5a13dc57f893a005cc79.tar.gz",
     "zod": "^3.25.0"
   },
   "engines": {

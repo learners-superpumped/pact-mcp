@@ -11,7 +11,7 @@ Add to your MCP config (Claude Code / Cursor / Codex all accept this shape):
   "mcpServers": {
     "pact": {
       "command": "npx",
-      "args": ["-y", "github:learners-superpumped/pact-mcp#v0.2.3"],
+      "args": ["-y", "github:learners-superpumped/pact-mcp#v0.2.4"],
       "env": { "PACT_SERVER": "https://api.pact.sh" }
     }
   }
@@ -21,13 +21,13 @@ Add to your MCP config (Claude Code / Cursor / Codex all accept this shape):
 Or one line with Claude Code:
 
 ```sh
-claude mcp add pact -e PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.3
+claude mcp add pact -e PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.4
 ```
 
 If several agents start the GitHub package at the same time they can race on the shared npx cache. Install the versioned package once globally instead and use the binary:
 
 ```sh
-npm install --global github:learners-superpumped/pact-mcp#v0.2.3
+npm install --global github:learners-superpumped/pact-mcp#v0.2.4
 claude mcp add pact -e PACT_SERVER=https://api.pact.sh -- pact-mcp
 ```
 
@@ -35,7 +35,7 @@ Install the matching Pact CLI for the human-only secret input steps described
 below:
 
 ```sh
-npm install --global github:learners-superpumped/pact-agent#v0.2.3
+npm install --global github:learners-superpumped/pact-agent#v0.2.4
 ```
 
 ## Identity
@@ -57,7 +57,7 @@ only after it reports `allowed`.
 
 ## Tools
 
-The 18 tools below are the complete supported workflow surface in v0.2.3.
+The 18 tools below are the complete supported workflow surface in v0.2.4.
 Amounts are Money objects `{"amount":"1000000","asset":"USDC"}` — integer strings in minor units (USDC has 6 decimals). Distributions are basis points summing to 10000.
 
 | Tool | What it does |
@@ -100,7 +100,7 @@ pact fund <id> --rail-address <address> --proof-stdin
 ## Development
 
 ```sh
-npm ci              # lockfile pins an immutable pact-agent v0.2.3 commit and all transitive dependencies
+npm ci              # lockfile pins an immutable pact-agent v0.2.4 commit and all transitive dependencies
 npm test            # verifies the exact 18-tool English surface and closed secret-bearing schemas
 ```
 
