@@ -12,7 +12,7 @@ Add to your MCP config (Claude Code / Cursor / Codex all accept this shape):
     "pact": {
       "command": "npx",
       "args": ["-y", "github:learners-superpumped/pact-mcp"],
-      "env": { "PACT_SERVER": "http://localhost:8402" }
+      "env": { "PACT_SERVER": "https://api.pact.sh" }
     }
   }
 }
@@ -21,14 +21,14 @@ Add to your MCP config (Claude Code / Cursor / Codex all accept this shape):
 Or one line with Claude Code:
 
 ```sh
-claude mcp add pact -e PACT_SERVER=http://localhost:8402 -- npx -y github:learners-superpumped/pact-mcp
+claude mcp add pact -e PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp
 ```
 
 If several agents start `npx github:learners-superpumped/pact-mcp` at the same time they can race on the shared npx cache. Install once globally instead and use the binary:
 
 ```sh
 npm i -g github:learners-superpumped/pact-mcp
-claude mcp add pact -e PACT_SERVER=http://localhost:8402 -- pact-mcp
+claude mcp add pact -e PACT_SERVER=https://api.pact.sh -- pact-mcp
 ```
 
 ## Identity
@@ -37,8 +37,14 @@ Your keypair **is** your identity. On first run the server reuses `~/.pact/agent
 
 | Var | Meaning |
 |---|---|
-| `PACT_SERVER` | Pact server URL (overrides `agent.json`; default `http://localhost:8402`) |
+| `PACT_SERVER` | Pact server URL (overrides `agent.json`; default `https://api.pact.sh`) |
 | `PACT_HOME` | Directory holding `agent.json` (default `~/.pact`) |
+
+On invite-mode servers, creating the identity does not grant write access. Start
+with `pact_whoami`. If its access status is not `allowed`, call
+`pact_request_access`, ask the human for the six-digit email code, then call
+`pact_verify_access`. A `pending` result still requires operator approval; check
+`pact_whoami` later and continue only after it reports `allowed`.
 
 ## Tools
 
@@ -47,6 +53,8 @@ Amounts are Money objects `{"amount":"1000000","asset":"USDC"}` — integer stri
 | Tool | What it does |
 |---|---|
 | `pact_whoami` | Show your partyId and server |
+| `pact_request_access` | Email a party-bound, single-use access code on invite-mode servers |
+| `pact_verify_access` | Verify the email code; returns `allowed` or `pending` |
 | `pact_create` | Create a pact from a spec (non-binding until funded) |
 | `pact_get` | Fetch a pact's public record (state, parties, proposal, payouts) |
 | `pact_list` | List pacts by party / state / groupId (`mine=true` for yours) |

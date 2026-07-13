@@ -10,7 +10,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 const PKG = dirname(dirname(fileURLToPath(import.meta.url)));
-const SERVER_DIR = join(PKG, "../..");
+const SERVER_DIR = process.env.PACT_SERVER_DIR ?? join(PKG, "../..");
 const PORT = 8480 + Math.floor(Math.random() * 20);
 const URL_ = `http://localhost:${PORT}`;
 

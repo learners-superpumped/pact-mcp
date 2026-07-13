@@ -22,7 +22,7 @@ function loadOrInitConf() {
         {
           privkey: Buffer.from(k.privkey).toString("hex"),
           partyId: k.partyId,
-          server: process.env.PACT_SERVER ?? "http://localhost:8402"
+          server: process.env.PACT_SERVER ?? "https://api.pact.sh"
         },
         null,
         2
@@ -34,21 +34,24 @@ function loadOrInitConf() {
 }
 
 const conf = loadOrInitConf();
-const SERVER = process.env.PACT_SERVER ?? conf.server ?? "http://localhost:8402";
+const SERVER = process.env.PACT_SERVER ?? conf.server ?? "https://api.pact.sh";
 const client = new PactClient({ server: SERVER, privkey: conf.privkey });
 
-const server = new McpServer({ name: "pact", version: "0.2.0" });
+const server = new McpServer({ name: "pact", version: "0.2.1" });
 
 const j = (v) => ({ content: [{ type: "text", text: JSON.stringify(v, null, 2) }] });
 // SDK http 응답 {status, body} → 200 아니면 isError로 표시
 const r = (res) => (res.status === 200 ? j(res.body) : { ...j({ status: res.status, ...res.body }), isError: true });
-// 핸들러 throw → {error} JSON으로 통일. fetch failed에는 서버 URL + 힌트.
+// 핸들러 throw → {error} JSON으로 통일. fetch failed는 server와 blob storage 모두 가능.
 const h = (fn) => async (args) => {
   try {
     return await fn(args);
   } catch (e) {
     let error = e?.message ?? String(e);
-    if (error.includes("fetch failed")) error = `fetch failed — is the Pact server at ${SERVER} running? (set PACT_SERVER)`;
+    if (error.includes("fetch failed")) {
+      const cause = e?.cause?.code ? ` Cause: ${e.cause.code}${e.cause.hostname ? ` (${e.cause.hostname})` : ""}.` : "";
+      error = `Network request failed while using Pact server ${SERVER}. Check PACT_SERVER, server availability, DNS, and any signed blob URL.${cause}`;
+    }
     return { ...j({ error }), isError: true };
   }
 };
