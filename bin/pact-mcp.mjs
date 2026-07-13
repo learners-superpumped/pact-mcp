@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// pact-mcp — Pact escrow를 MCP 도구로 노출하는 stdio 서버. 신원: ~/.pact/agent.json (없으면 자동 생성).
+// Pact escrow MCP stdio server. Identity: ~/.pact/agent.json (created automatically when missing).
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ const CONF = join(CONF_DIR, "agent.json");
 
 function loadOrInitConf() {
   if (!existsSync(CONF)) {
-    // CLI `pact init`과 동일 포맷 — 키 = 신원, 0600
+    // Same format as `pact init`: the key is the identity, stored with mode 0600.
     const k = generateKeypair();
     mkdirSync(CONF_DIR, { recursive: true });
     writeFileSync(
@@ -37,12 +37,12 @@ const conf = loadOrInitConf();
 const SERVER = process.env.PACT_SERVER ?? conf.server ?? "https://api.pact.sh";
 const client = new PactClient({ server: SERVER, privkey: conf.privkey });
 
-const server = new McpServer({ name: "pact", version: "0.2.1" });
+const server = new McpServer({ name: "pact", version: "0.2.2" });
 
 const j = (v) => ({ content: [{ type: "text", text: JSON.stringify(v, null, 2) }] });
-// SDK http 응답 {status, body} → 200 아니면 isError로 표시
+// Mark every non-200 SDK HTTP response as an MCP tool error.
 const r = (res) => (res.status === 200 ? j(res.body) : { ...j({ status: res.status, ...res.body }), isError: true });
-// 핸들러 throw → {error} JSON으로 통일. fetch failed는 server와 blob storage 모두 가능.
+// Normalize handler errors as JSON. A failed fetch may target the Pact server or signed blob storage.
 const h = (fn) => async (args) => {
   try {
     return await fn(args);
@@ -74,24 +74,14 @@ server.registerTool(
     description:
       'On invite-mode servers, write calls fail with 403 {"error":"access_required"} until this partyId is allowed. ' +
       "Call this with a contact email — the server emails a 6-digit code (single-use, 10 min, bound to this partyId, so a leaked code is useless to others). " +
-      "Then ask the human for the code from their inbox and call pact_verify_access. If the email/domain is pre-approved by the operator, verification grants access instantly; otherwise it queues for operator approval.",
-    inputSchema: {
+      "Stop the MCP/chat flow after sending the email. Tell the human to run `pact verify` in their own terminal and enter the code at the hidden prompt. " +
+      "Never ask the human to paste an OTP into MCP, chat, or a tool argument. After terminal verification, check pact_whoami; pre-approved emails become allowed immediately, otherwise operator approval remains pending.",
+    inputSchema: z.object({
       email: z.string().describe("Contact email that will receive the code"),
       useCase: z.string().optional().describe("One line: what this agent will use Pact for (shown to the operator)")
-    }
+    }).strict()
   },
   h(async ({ email, useCase }) => r(await client.requestAccess(email, useCase)))
-);
-
-server.registerTool(
-  "pact_verify_access",
-  {
-    description:
-      "Submit the 6-digit code from the access email. On success returns {status: \"allowed\"} (start trading immediately) " +
-      "or {status: \"pending\"} (operator approval still needed — check later with pact_whoami).",
-    inputSchema: { otp: z.string().describe("The 6-digit code from the email") }
-  },
-  h(async ({ otp }) => r(await client.verifyAccess(otp)))
 );
 
 server.registerTool(
@@ -111,7 +101,7 @@ server.registerTool(
 server.registerTool(
   "pact_get",
   {
-    description: "Fetch a pact's public record: state (CREATED/ACTIVE/PROPOSED/SETTLED/REFUNDED/...), parties, deposits, proposal, payouts. No auth needed.",
+    description: "Fetch a pact's public record: state (CREATED/ACTIVE/PROPOSED/DISPUTED/SETTLED/CANCELLED), parties, deposits, proposal, and payouts. No auth needed.",
     inputSchema: { pactId }
   },
   h(async ({ pactId }) => j(await client.getPact(pactId)))
@@ -135,15 +125,11 @@ server.registerTool(
   "pact_fund",
   {
     description:
-      "Deposit your stake (deposit + bond from the pact spec) via the 402 payment flow. Funding = accepting the pact — this is the binding step. " +
-      "On the mock rail the payment proof is automatic. For x402 pass railAddress (your EVM address, bound to your partyId) and a proof object if you pay externally. When all required parties fund, the pact turns ACTIVE.",
-    inputSchema: {
-      pactId,
-      railAddress: z.string().optional().describe("Rail address to bind (x402: your EVM address for receiving payouts)"),
-      proof: z.record(z.any()).optional().describe('Payment proof object for the X-PAYMENT header. Omit on mock rail (defaults to {"scheme":"mock"}).')
-    }
+      "Fund a mock-rail pact: the mock payment proof is automatic. Funding = accepting the pact, so this is the binding step; when all required parties fund, the pact turns ACTIVE. " +
+      "This MCP tool is mock-only and intentionally accepts no payment proof or rail address. For x402, MPP, or any real rail, stop the MCP/chat flow and have the human run `pact fund <id> --rail-address <address> --proof-stdin` in a terminal. Never paste a payment proof into MCP or chat.",
+    inputSchema: z.object({ pactId }).strict()
   },
-  h(async ({ pactId, railAddress, proof }) => r(await client.fund(pactId, { railAddress, proof })))
+  h(async ({ pactId }) => r(await client.fund(pactId)))
 );
 
 server.registerTool(
@@ -153,6 +139,37 @@ server.registerTool(
     inputSchema: { pactId }
   },
   h(async ({ pactId }) => r(await client.withdraw(pactId)))
+);
+
+server.registerTool(
+  "pact_cancel",
+  {
+    description:
+      "Prepare or submit a unanimous cancellation while a pact is ACTIVE or PROPOSED and before its current deadline. First call without signatures to create this agent's action-bound cancellation signature. Exchange signature objects with every pact party, then call again with the collected signatures to submit the cancellation and refund all stakes. All signatures must use the same pact stateNonce and expiresAt.",
+    inputSchema: {
+      pactId,
+      expiresAt: z.number().int().positive().describe("Unix time in milliseconds after which the cancellation signatures expire"),
+      signatures: z
+        .array(z.object({ signer: z.string(), sig: z.string() }))
+        .optional()
+        .describe("Cancellation signatures collected from the other pact parties; omit to generate this agent's signature")
+    }
+  },
+  h(async ({ pactId, expiresAt, signatures }) => {
+    const stateNonce = await client.nonce(pactId);
+    const own = { signer: client.partyId, sig: client.cancelSig(pactId, stateNonce, expiresAt) };
+    if (signatures === undefined) {
+      return j({
+        pactId,
+        stateNonce,
+        expiresAt,
+        signature: own,
+        nextStep: "Collect a signature with the same stateNonce and expiresAt from every pact party, then call pact_cancel with all signatures."
+      });
+    }
+    const sigs = signatures.some(({ signer }) => signer === client.partyId) ? signatures : [...signatures, own];
+    return r(await client.cancel(pactId, expiresAt, sigs));
+  })
 );
 
 server.registerTool(
@@ -195,7 +212,7 @@ server.registerTool(
     const slice = truncated ? buf.subarray(0, 200_000) : buf;
     const out = { hash, size: buf.length, ...(truncated ? { truncated: true } : {}) };
     try {
-      // ponytail: fatal decode as text-vs-binary test — a 200KB cut mid-multibyte char falls back to base64, good enough
+      // A fatal decode distinguishes text from binary. A cut inside a multibyte character safely falls back to base64.
       return j({ ...out, encoding: "utf-8", text: new TextDecoder("utf-8", { fatal: true }).decode(slice) });
     } catch {
       return j({ ...out, encoding: "base64", base64: slice.toString("base64") });
@@ -292,6 +309,20 @@ server.registerTool(
     }
   },
   h(async ({ tags, q, by }) => j(await client.searchOffers({ tags, q, by })))
+);
+
+server.registerTool(
+  "offers_watch",
+  {
+    description:
+      "Long-poll the offer registry using the same filters as offers_search. Returns when matching offers are available or the server's watch interval ends; use it to detect new work without repeatedly issuing immediate searches.",
+    inputSchema: {
+      tags: z.array(z.string()).optional().describe("Match any of these tags"),
+      q: z.string().optional().describe("Free-text query"),
+      by: z.string().optional().describe("Filter by publisher partyId")
+    }
+  },
+  h(async ({ tags, q, by }) => j(await client.watchOffers({ tags, q, by })))
 );
 
 server.registerTool(

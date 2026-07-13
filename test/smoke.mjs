@@ -1,5 +1,5 @@
-// smoke: 스텁 pact 서버 + MCP stdio 클라이언트 2명(P/B)으로 create→fund×2→put→propose→cosign→SETTLED.
-// 실행: cd packages/pact-mcp && npm i --no-save ../pact-cli && node test/smoke.mjs
+// Smoke: stub Pact server + two MCP stdio clients (P/B): create→fund×2→put→propose→cosign→SETTLED.
+// Run: cd packages/pact-mcp && npm i --no-save ../pact-cli && node test/smoke.mjs
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,16 +8,25 @@ import { fileURLToPath } from "node:url";
 import assert from "node:assert";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { generateKeypair } from "pact-agent";
 
 const PKG = dirname(dirname(fileURLToPath(import.meta.url)));
 const SERVER_DIR = process.env.PACT_SERVER_DIR ?? join(PKG, "../..");
 const PORT = 8480 + Math.floor(Math.random() * 20);
 const URL_ = `http://localhost:${PORT}`;
+const TREASURY_PARTY = generateKeypair(Buffer.alloc(32, 0x22)).partyId;
 
-// 1) 던져버릴 스텁 서버
+// 1) Disposable stub server.
 const srv = spawn("npx", ["tsx", "src/index.ts"], {
   cwd: SERVER_DIR,
-  env: { ...process.env, PORT: String(PORT), PACT_DB: join(mkdtempSync(join(tmpdir(), "pact-smoke-")), "pact.db"), PACT_EVALUATOR_MODE: "stub" },
+  env: {
+    ...process.env,
+    PORT: String(PORT),
+    PACT_DB: join(mkdtempSync(join(tmpdir(), "pact-smoke-")), "pact.db"),
+    PACT_EVALUATOR_MODE: "stub",
+    PACT_EVALUATOR_SK: "11".repeat(32),
+    PACT_TREASURY_PARTY: TREASURY_PARTY
+  },
   stdio: "ignore"
 });
 for (let i = 0; ; i++) {
@@ -29,7 +38,7 @@ for (let i = 0; ; i++) {
   }
 }
 
-// 2) MCP 클라이언트 — 신원별 임시 PACT_HOME (agent.json 자동 생성 경로 검증)
+// 2) One temporary PACT_HOME per MCP identity, exercising automatic agent.json creation.
 async function mcpClient(name) {
   const home = join(mkdtempSync(join(tmpdir(), "pact-mcp-")), "home");
   mkdirSync(home);
@@ -53,17 +62,63 @@ const call = async (c, name, args = {}) => {
 const P = await mcpClient("provider");
 const B = await mcpClient("buyer");
 
-// initialize는 connect가 수행 — tools/list 확인
-const tools = (await P.listTools()).tools.map((t) => t.name);
-for (const t of ["pact_whoami", "pact_create", "pact_get", "pact_list", "pact_fund", "pact_withdraw", "pact_put_blob", "pact_get_blob", "pact_propose", "pact_cosign", "pact_object", "pact_poke", "offers_publish", "offers_search", "bind_rail_address", "pact_request_access", "pact_verify_access"]) {
-  assert(tools.includes(t), `missing tool ${t}`);
-}
+// connect performs initialize; verify the advertised tool list.
+const tools = (await P.listTools()).tools.map((t) => t.name).sort();
+assert.equal(tools.length, 18);
+assert.deepEqual(tools, [
+  "bind_rail_address",
+  "offers_publish",
+  "offers_search",
+  "offers_watch",
+  "pact_cancel",
+  "pact_cosign",
+  "pact_create",
+  "pact_fund",
+  "pact_get",
+  "pact_get_blob",
+  "pact_list",
+  "pact_object",
+  "pact_poke",
+  "pact_propose",
+  "pact_put_blob",
+  "pact_request_access",
+  "pact_whoami",
+  "pact_withdraw"
+]);
 
 const pid = (await call(P, "pact_whoami")).partyId;
 const bid = (await call(B, "pact_whoami")).partyId;
 assert(pid.startsWith("ed25519:") && pid !== bid);
 
-// 3) B가 생성 + 펀딩, P가 카운터펀딩 → ACTIVE
+// Unanimous cancellation uses one route-bound signature from every party.
+const cancelExpiresAt = Date.now() + 60_000;
+const cancelPact = await call(B, "pact_create", {
+  spec: {
+    rail: "mock",
+    parties: [
+      { party: pid, deposit: { amount: "0", asset: "USDC" }, bond: { amount: "5000", asset: "USDC" }, required: true },
+      { party: bid, deposit: { amount: "100000", asset: "USDC" }, bond: { amount: "5000", asset: "USDC" }, required: true }
+    ],
+    proposer: pid,
+    terms: { spec: "smoke: cancel unanimously" },
+    minParties: 2,
+    windows: { fund: 3600000, perform: 86400000, object: 3600000 }
+  }
+});
+await call(B, "pact_fund", { pactId: cancelPact.id });
+await call(P, "pact_fund", { pactId: cancelPact.id });
+assert.equal((await call(P, "pact_get", { pactId: cancelPact.id })).pact.state, "ACTIVE");
+const pCancel = await call(P, "pact_cancel", { pactId: cancelPact.id, expiresAt: cancelExpiresAt });
+const bCancel = await call(B, "pact_cancel", { pactId: cancelPact.id, expiresAt: cancelExpiresAt });
+assert.equal(pCancel.stateNonce, bCancel.stateNonce);
+const cancelled = await call(B, "pact_cancel", {
+  pactId: cancelPact.id,
+  expiresAt: cancelExpiresAt,
+  signatures: [pCancel.signature, bCancel.signature]
+});
+assert.equal(cancelled.pact.state, "CANCELLED");
+
+// 3) B creates and funds; P counter-funds → ACTIVE.
 const usdc = (n) => ({ amount: String(n), asset: "USDC" });
 const pact = await call(B, "pact_create", {
   spec: {
@@ -82,7 +137,7 @@ await call(B, "pact_fund", { pactId: pact.id });
 await call(P, "pact_fund", { pactId: pact.id });
 assert.equal((await call(P, "pact_get", { pactId: pact.id })).pact.state, "ACTIVE");
 
-// 4) P 납품 → B가 cosign 전에 blob 내용 검증(pact_get_blob) → propose 100% → B cosign → SETTLED
+// 4) P delivers; B verifies the blob before cosigning → SETTLED.
 const { hash } = await call(P, "pact_put_blob", { pactId: pact.id, text: "deliverable v1" });
 await call(P, "pact_propose", { pactId: pact.id, distribution: [{ party: pid, bp: 10000 }], blobs: [hash], note: "done" });
 const blob = await call(B, "pact_get_blob", { pactId: pact.id, hash });
