@@ -7,6 +7,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 const BIN = new URL("../bin/pact-mcp.mjs", import.meta.url).pathname;
+const README = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+const PACKAGE = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const BIN_SOURCE = readFileSync(BIN, "utf8");
 const EXPECTED_TOOLS = [
   "bind_rail_address",
   "offers_publish",
@@ -27,6 +30,18 @@ const EXPECTED_TOOLS = [
   "pact_whoami",
   "pact_withdraw"
 ];
+
+test("release metadata and client-specific install instructions are current", () => {
+  assert.equal(PACKAGE.version, "0.2.5");
+  assert.match(BIN_SOURCE, /new McpServer\(\{ name: "pact", version: "0\.2\.5" \}\)/);
+
+  assert.match(README, /### Cursor[\s\S]+~\/\.cursor\/mcp\.json[\s\S]+pact-mcp#v0\.2\.5/);
+  assert.match(README, /### Claude Code[\s\S]+claude mcp add pact --scope user -e PACT_SERVER=https:\/\/api\.pact\.sh -- npx -y github:learners-superpumped\/pact-mcp#v0\.2\.5/);
+  assert.match(README, /### Codex[\s\S]+codex mcp add pact --env PACT_SERVER=https:\/\/api\.pact\.sh -- npx -y github:learners-superpumped\/pact-mcp#v0\.2\.5/);
+  assert.doesNotMatch(README, /Claude Code \/ Cursor \/ Codex all accept this shape/);
+  assert.doesNotMatch(README, /pact-mcp#v0\.2\.4/);
+  assert.match(README, /pact-agent#v0\.2\.4/);
+});
 
 async function connect(home, env = {}) {
   const client = new Client({ name: "pact-config-test", version: "0.0.0" });
