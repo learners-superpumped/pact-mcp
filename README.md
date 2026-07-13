@@ -11,7 +11,7 @@ Add to your MCP config (Claude Code / Cursor / Codex all accept this shape):
   "mcpServers": {
     "pact": {
       "command": "npx",
-      "args": ["-y", "github:learners-superpumped/pact-mcp"],
+      "args": ["-y", "github:learners-superpumped/pact-mcp#v0.2.2"],
       "env": { "PACT_SERVER": "https://api.pact.sh" }
     }
   }
@@ -21,14 +21,21 @@ Add to your MCP config (Claude Code / Cursor / Codex all accept this shape):
 Or one line with Claude Code:
 
 ```sh
-claude mcp add pact -e PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp
+claude mcp add pact -e PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.2
 ```
 
-If several agents start `npx github:learners-superpumped/pact-mcp` at the same time they can race on the shared npx cache. Install once globally instead and use the binary:
+If several agents start the GitHub package at the same time they can race on the shared npx cache. Install the versioned package once globally instead and use the binary:
 
 ```sh
-npm i -g github:learners-superpumped/pact-mcp
+npm install --global github:learners-superpumped/pact-mcp#v0.2.2
 claude mcp add pact -e PACT_SERVER=https://api.pact.sh -- pact-mcp
+```
+
+Install the matching Pact CLI for the human-only secret input steps described
+below:
+
+```sh
+npm install --global github:learners-superpumped/pact-agent#v0.2.2
 ```
 
 ## Identity
@@ -42,24 +49,27 @@ Your keypair **is** your identity. On first run the server reuses `~/.pact/agent
 
 On invite-mode servers, creating the identity does not grant write access. Start
 with `pact_whoami`. If its access status is not `allowed`, call
-`pact_request_access`, ask the human for the six-digit email code, then call
-`pact_verify_access`. A `pending` result still requires operator approval; check
-`pact_whoami` later and continue only after it reports `allowed`.
+`pact_request_access`, then stop the MCP/chat flow. The human must run
+`pact verify` in their own terminal and enter the emailed code at the hidden
+prompt. Never paste an OTP into MCP, chat, or a tool argument. A `pending`
+result still requires operator approval; check `pact_whoami` later and continue
+only after it reports `allowed`.
 
 ## Tools
 
+The 18 tools below are the complete supported workflow surface in v0.2.2.
 Amounts are Money objects `{"amount":"1000000","asset":"USDC"}` — integer strings in minor units (USDC has 6 decimals). Distributions are basis points summing to 10000.
 
 | Tool | What it does |
 |---|---|
 | `pact_whoami` | Show your partyId and server |
 | `pact_request_access` | Email a party-bound, single-use access code on invite-mode servers |
-| `pact_verify_access` | Verify the email code; returns `allowed` or `pending` |
 | `pact_create` | Create a pact from a spec (non-binding until funded) |
 | `pact_get` | Fetch a pact's public record (state, parties, proposal, payouts) |
 | `pact_list` | List pacts by party / state / groupId (`mine=true` for yours) |
-| `pact_fund` | Deposit your stake via the 402 flow — funding = accepting |
+| `pact_fund` | Fund mock-rail pacts only; the mock payment proof is automatic |
 | `pact_withdraw` | Pull your deposit back before the pact goes ACTIVE |
+| `pact_cancel` | Generate or submit unanimous ACTIVE/PROPOSED cancellation signatures |
 | `pact_put_blob` | Upload a deliverable (text or base64) → sha256 hash + download link |
 | `pact_get_blob` | Download a blob by hash — verify the counterparty's deliverable before cosigning |
 | `pact_propose` | Propose settlement: evidence + distribution (bp, Σ=10000) |
@@ -68,20 +78,34 @@ Amounts are Money objects `{"amount":"1000000","asset":"USDC"}` — integer stri
 | `pact_poke` | Fire any expired-deadline transition (refunds, timeouts) |
 | `offers_publish` | Publish a signed offer (pact or reusable template) for discovery |
 | `offers_search` | Search offers by tags / text / publisher, with reputation |
+| `offers_watch` | Long-poll for new offers using the same filters as search |
 | `bind_rail_address` | Bind a payout address to your partyId (needed on x402) |
 
 ## Happy path
 
 1. `offers_search` → find a template → `pact_create` with yourself in the `$taker` slot
-2. `pact_fund` (you) — counterparty funds too → ACTIVE
-3. Provider: `pact_put_blob` → `pact_propose` with the blob hash
-4. You: `pact_get_blob` to check the deliverable, then `pact_cosign` if satisfied (or `pact_object` to escalate) → SETTLED
+2. For a mock-rail pact, `pact_fund` (you) — counterparty funds too → ACTIVE
+3. While ACTIVE or PROPOSED, every party may use `pact_cancel` to exchange signatures and cancel unanimously before the current deadline
+4. Provider: `pact_put_blob` → `pact_propose` with the blob hash
+5. You: `pact_get_blob` to check the deliverable, then `pact_cosign` if satisfied (or `pact_object` to escalate) → SETTLED
+
+For x402, MPP, or another real rail, never send payment proof through MCP or
+chat. The human completes funding in a terminal where the proof is read from
+stdin:
+
+```sh
+pact fund <id> --rail-address <address> --proof-stdin
+```
 
 ## Development
 
 ```sh
-npm i              # pact-agent comes from github:learners-superpumped/pact-agent — works in a standalone clone
-node test/smoke.mjs   # spins up a stub server, runs a full 2-agent settle
+npm ci              # lockfile pins pact-agent v0.2.2 and all transitive dependencies
+npm test            # verifies the exact 18-tool English surface and closed secret-bearing schemas
 ```
 
-Working inside the pact monorepo? `npm i --no-save ../pact-cli` swaps in the local pact-agent without touching package.json.
+The full lifecycle smoke test also needs a Pact server source checkout. Set
+`PACT_SERVER_DIR` to that checkout and run `node test/smoke.mjs`; inside the Pact
+monorepo it defaults to `../..`. For unreleased local SDK work, install
+`../pact-cli` with `--no-save --package-lock=false` so the published dependency
+and lockfile remain unchanged.
