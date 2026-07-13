@@ -37,7 +37,7 @@ const conf = loadOrInitConf();
 const SERVER = process.env.PACT_SERVER ?? conf.server ?? "https://api.pact.sh";
 const client = new PactClient({ server: SERVER, privkey: conf.privkey });
 
-const server = new McpServer({ name: "pact", version: "0.2.3" });
+const server = new McpServer({ name: "pact", version: "0.2.4" });
 
 const j = (v) => ({ content: [{ type: "text", text: JSON.stringify(v, null, 2) }] });
 // Mark every non-200 SDK HTTP response as an MCP tool error.
