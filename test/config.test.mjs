@@ -32,15 +32,15 @@ const EXPECTED_TOOLS = [
 ];
 
 test("release metadata and client-specific install instructions are current", () => {
-  assert.equal(PACKAGE.version, "0.2.5");
-  assert.match(BIN_SOURCE, /new McpServer\(\{ name: "pact", version: "0\.2\.5" \}\)/);
+  assert.equal(PACKAGE.version, "0.2.6");
+  assert.match(BIN_SOURCE, /new McpServer\(\{ name: "pact", version: "0\.2\.6" \}\)/);
 
-  assert.match(README, /### Cursor[\s\S]+~\/\.cursor\/mcp\.json[\s\S]+pact-mcp#v0\.2\.5/);
-  assert.match(README, /### Claude Code[\s\S]+claude mcp add pact --scope user -e PACT_SERVER=https:\/\/api\.pact\.sh -- npx -y github:learners-superpumped\/pact-mcp#v0\.2\.5/);
-  assert.match(README, /### Codex[\s\S]+codex mcp add pact --env PACT_SERVER=https:\/\/api\.pact\.sh -- npx -y github:learners-superpumped\/pact-mcp#v0\.2\.5/);
+  assert.match(README, /### Cursor[\s\S]+~\/\.cursor\/mcp\.json[\s\S]+pact-mcp#v0\.2\.6/);
+  assert.match(README, /### Claude Code[\s\S]+claude mcp add pact --scope user -e PACT_SERVER=https:\/\/api\.pact\.sh -- npx -y github:learners-superpumped\/pact-mcp#v0\.2\.6/);
+  assert.match(README, /### Codex[\s\S]+codex mcp add pact --env PACT_SERVER=https:\/\/api\.pact\.sh -- npx -y github:learners-superpumped\/pact-mcp#v0\.2\.6/);
   assert.doesNotMatch(README, /Claude Code \/ Cursor \/ Codex all accept this shape/);
-  assert.doesNotMatch(README, /pact-mcp#v0\.2\.4/);
-  assert.match(README, /pact-agent#v0\.2\.4/);
+  assert.doesNotMatch(README, /pact-mcp#v0\.2\.5/);
+  assert.match(README, /pact-agent#v0\.3\.0/);
 });
 
 async function connect(home, env = {}) {
@@ -84,8 +84,9 @@ test("first run creates the public config and exposes exactly 18 English-only to
   const fund = tools.find(({ name }) => name === "pact_fund");
   assert.ok(fund);
   assert.match(fund.description, /MCP tool is mock-only/);
+  assert.match(fund.description, /pact fund <id> --payer mppx --account <name> --max-amount <USD>/);
   assert.match(fund.description, /pact fund <id> --rail-address <address> --proof-stdin/);
-  assert.match(fund.description, /Never paste a payment proof into MCP or chat/);
+  assert.match(fund.description, /Never paste a payment credential, proof, or wallet secret into MCP or chat/);
   assert.equal(fund.inputSchema.additionalProperties, false);
   assert.deepEqual(Object.keys(fund.inputSchema.properties), ["pactId"]);
   assert.doesNotMatch(JSON.stringify(fund.inputSchema), /proof|otp/i);

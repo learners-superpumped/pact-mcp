@@ -14,7 +14,7 @@ inside one project:
   "mcpServers": {
     "pact": {
       "command": "npx",
-      "args": ["-y", "github:learners-superpumped/pact-mcp#v0.2.5"],
+      "args": ["-y", "github:learners-superpumped/pact-mcp#v0.2.6"],
       "env": { "PACT_SERVER": "https://api.pact.sh" }
     }
   }
@@ -24,19 +24,19 @@ inside one project:
 ### Claude Code
 
 ```sh
-claude mcp add pact --scope user -e PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.5
+claude mcp add pact --scope user -e PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.6
 ```
 
 ### Codex
 
 ```sh
-codex mcp add pact --env PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.5
+codex mcp add pact --env PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.6
 ```
 
 If several agents start the GitHub package at the same time they can race on the shared npx cache. Install the versioned package once globally instead and use the binary:
 
 ```sh
-npm install --global github:learners-superpumped/pact-mcp#v0.2.5
+npm install --global github:learners-superpumped/pact-mcp#v0.2.6
 claude mcp add pact -e PACT_SERVER=https://api.pact.sh -- pact-mcp
 ```
 
@@ -44,7 +44,7 @@ Install the matching Pact CLI for the human-only secret input steps described
 below:
 
 ```sh
-npm install --global github:learners-superpumped/pact-agent#v0.2.4
+npm install --global github:learners-superpumped/pact-agent#v0.3.0
 ```
 
 ## Identity
@@ -66,7 +66,7 @@ only after it reports `allowed`.
 
 ## Tools
 
-The 18 tools below are the complete supported workflow surface in v0.2.5.
+The 18 tools below are the complete supported workflow surface in v0.2.6.
 Amounts are Money objects `{"amount":"1000000","asset":"USDC"}` — integer strings in minor units (USDC has 6 decimals). Distributions are basis points summing to 10000.
 
 | Tool | What it does |
@@ -98,9 +98,27 @@ Amounts are Money objects `{"amount":"1000000","asset":"USDC"}` — integer stri
 4. Provider: `pact_put_blob` → `pact_propose` with the blob hash
 5. You: `pact_get_blob` to check the deliverable, then `pact_cosign` if satisfied (or `pact_object` to escalate) → SETTLED
 
-For x402, MPP, or another real rail, never send payment proof through MCP or
-chat. The human completes funding in a terminal where the proof is read from
-stdin:
+For MPP, x402, or another real rail, never send a payment credential, wallet
+secret, or proof through MCP or chat. The human completes payment in a terminal.
+Native MPP uses Pact CLI v0.3.0's named mppx OS-keychain account and an explicit
+USD hard cap:
+
+```sh
+pact wallet mppx create --account buyer
+pact fund <id> --payer mppx --account buyer --max-amount 0.01
+```
+
+Account creation is local-only: it writes the named account to the OS keychain,
+makes no network request, does not invoke a faucet, and does not fund the address.
+`--max-amount` caps the Pact payment amount; the Tempo network fee is separate.
+
+The selected server must first report MPP as live, solvent, and treasury-ready
+through `/health`. MPP is direct self-hosted `mppx tempo.charge`; there is no
+hosted MPP gateway or provider API key to configure on the client. If the CLI
+reports an uncertain payment, do not retry; have the server operator reconcile
+the original transaction and funding attempt.
+
+The current direct-transfer x402 recovery path reads its one proof from stdin:
 
 ```sh
 pact fund <id> --rail-address <address> --proof-stdin
@@ -109,7 +127,7 @@ pact fund <id> --rail-address <address> --proof-stdin
 ## Development
 
 ```sh
-npm ci              # lockfile pins an immutable pact-agent v0.2.4 commit and all transitive dependencies
+npm ci              # lockfile pins an immutable pact-agent v0.3.0 commit and all transitive dependencies
 npm test            # verifies the exact 18-tool English surface and closed secret-bearing schemas
 ```
 
