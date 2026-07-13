@@ -37,7 +37,7 @@ const conf = loadOrInitConf();
 const SERVER = process.env.PACT_SERVER ?? conf.server ?? "https://api.pact.sh";
 const client = new PactClient({ server: SERVER, privkey: conf.privkey });
 
-const server = new McpServer({ name: "pact", version: "0.2.5" });
+const server = new McpServer({ name: "pact", version: "0.2.6" });
 
 const j = (v) => ({ content: [{ type: "text", text: JSON.stringify(v, null, 2) }] });
 // Mark every non-200 SDK HTTP response as an MCP tool error.
@@ -126,7 +126,7 @@ server.registerTool(
   {
     description:
       "Fund a mock-rail pact: the mock payment proof is automatic. Funding = accepting the pact, so this is the binding step; when all required parties fund, the pact turns ACTIVE. " +
-      "This MCP tool is mock-only and intentionally accepts no payment proof or rail address. For x402, MPP, or any real rail, stop the MCP/chat flow and have the human run `pact fund <id> --rail-address <address> --proof-stdin` in a terminal. Never paste a payment proof into MCP or chat.",
+      "This MCP tool is mock-only and intentionally accepts no payment credential, proof, wallet account, or rail address. For native MPP, stop the MCP/chat flow and have the human use Pact CLI v0.3.0 in a terminal: first verify the server's /health reports MPP as live, solvent, and treasury-ready, then run `pact fund <id> --payer mppx --account <name> --max-amount <USD>`. For the current direct-transfer x402 recovery path, use `pact fund <id> --rail-address <address> --proof-stdin`. Never paste a payment credential, proof, or wallet secret into MCP or chat.",
     inputSchema: z.object({ pactId }).strict()
   },
   h(async ({ pactId }) => r(await client.fund(pactId)))
