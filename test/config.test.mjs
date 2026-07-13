@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,7 +9,10 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 const BIN = new URL("../bin/pact-mcp.mjs", import.meta.url).pathname;
 const README = readFileSync(new URL("../README.md", import.meta.url), "utf8");
 const PACKAGE = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const SHRINKWRAP = JSON.parse(readFileSync(new URL("../npm-shrinkwrap.json", import.meta.url), "utf8"));
 const BIN_SOURCE = readFileSync(BIN, "utf8");
+const AGENT_SHA = "78d480f21832e456becb677653fa44dc005ad67f";
+const AGENT_TARBALL = `https://github.com/learners-superpumped/pact-agent/archive/${AGENT_SHA}.tar.gz`;
 const EXPECTED_TOOLS = [
   "bind_rail_address",
   "offers_publish",
@@ -32,15 +35,33 @@ const EXPECTED_TOOLS = [
 ];
 
 test("release metadata and client-specific install instructions are current", () => {
-  assert.equal(PACKAGE.version, "0.2.6");
-  assert.match(BIN_SOURCE, /new McpServer\(\{ name: "pact", version: "0\.2\.6" \}\)/);
+  assert.equal(PACKAGE.version, "0.2.7");
+  assert.match(BIN_SOURCE, /new McpServer\(\{ name: "pact", version: "0\.2\.7" \}\)/);
+  assert.equal(PACKAGE.dependencies["pact-agent"], AGENT_TARBALL);
+  assert.ok(PACKAGE.files.includes("npm-shrinkwrap.json"));
+  assert.equal(SHRINKWRAP.version, "0.2.7");
+  assert.equal(SHRINKWRAP.packages[""].version, "0.2.7");
+  assert.equal(SHRINKWRAP.packages[""].dependencies["pact-agent"], AGENT_TARBALL);
+  assert.equal(SHRINKWRAP.packages["node_modules/pact-agent"].version, "0.3.1");
+  assert.equal(SHRINKWRAP.packages["node_modules/pact-agent"].resolved, AGENT_TARBALL);
+  assert.match(SHRINKWRAP.packages["node_modules/pact-agent"].integrity, /^sha512-/);
+  assert.equal(existsSync(new URL("../package-lock.json", import.meta.url)), false);
 
-  assert.match(README, /### Cursor[\s\S]+~\/\.cursor\/mcp\.json[\s\S]+pact-mcp#v0\.2\.6/);
-  assert.match(README, /### Claude Code[\s\S]+claude mcp add pact --scope user -e PACT_SERVER=https:\/\/api\.pact\.sh -- npx -y github:learners-superpumped\/pact-mcp#v0\.2\.6/);
-  assert.match(README, /### Codex[\s\S]+codex mcp add pact --env PACT_SERVER=https:\/\/api\.pact\.sh -- npx -y github:learners-superpumped\/pact-mcp#v0\.2\.6/);
+  assert.match(README, /### Cursor[\s\S]+~\/\.cursor\/mcp\.json[\s\S]+pact-mcp#v0\.2\.7/);
+  assert.match(README, /### Claude Code[\s\S]+claude mcp add pact --scope user -e PACT_SERVER=https:\/\/api\.pact\.sh -- npx -y github:learners-superpumped\/pact-mcp#v0\.2\.7/);
+  assert.match(README, /### Codex[\s\S]+codex mcp add pact --env PACT_SERVER=https:\/\/api\.pact\.sh -- npx -y github:learners-superpumped\/pact-mcp#v0\.2\.7/);
   assert.doesNotMatch(README, /Claude Code \/ Cursor \/ Codex all accept this shape/);
-  assert.doesNotMatch(README, /pact-mcp#v0\.2\.5/);
-  assert.match(README, /pact-agent#v0\.3\.0/);
+  assert.doesNotMatch(README, /pact-mcp#v0\.2\.[0-6]/);
+  assert.match(README, /pact-agent#v0\.3\.1/);
+  assert.match(README, new RegExp(AGENT_SHA));
+  assert.doesNotMatch(README, /pact-agent#v0\.3\.0|--max-amount 0\.01/);
+  assert.match(README, /--max-amount <approved-principal-cap-USD>/);
+  assert.match(README, /network fee[\s\S]+hard[\s\S]+0\.01 USDC\.e/i);
+  assert.match(README, /no\s+hosted MPP gateway or client API key/);
+  assert.match(README, /`pact verify` reads the emailed OTP at a hidden prompt/);
+  assert.match(README, /--proof-stdin[\s\S]+Interactive TTY input is hidden/);
+  assert.doesNotMatch(README, /[가-힣]/);
+  assert.doesNotMatch(BIN_SOURCE, /[가-힣]/);
 });
 
 async function connect(home, env = {}) {
@@ -71,7 +92,13 @@ test("first run creates the public config and exposes exactly 18 English-only to
   for (const tool of tools) {
     assert.match(tool.description ?? "", /\S/, `${tool.name} needs a description`);
     assert.doesNotMatch(JSON.stringify(tool), /[가-힣]/, `${tool.name} exposes Korean text`);
+    assert.doesNotMatch(
+      JSON.stringify(tool.inputSchema),
+      /private.?key|wallet.?secret|payment.?credential|["']otp["']|["']proof["']/i,
+      `${tool.name} exposes a secret-bearing input`
+    );
   }
+  assert.equal(tools.some(({ name }) => /verify|wallet|payment|proof/i.test(name)), false);
 
   const requestAccess = tools.find(({ name }) => name === "pact_request_access");
   assert.ok(requestAccess);
@@ -84,9 +111,15 @@ test("first run creates the public config and exposes exactly 18 English-only to
   const fund = tools.find(({ name }) => name === "pact_fund");
   assert.ok(fund);
   assert.match(fund.description, /MCP tool is mock-only/);
-  assert.match(fund.description, /pact fund <id> --payer mppx --account <name> --max-amount <USD>/);
+  assert.match(fund.description, /Pact CLI v0\.3\.1/);
+  assert.match(fund.description, /derive this party's exact deposit-plus-bond principal/);
+  assert.match(fund.description, /--max-amount <approved-principal-cap-USD>/);
+  assert.doesNotMatch(fund.description, /--max-amount 0\.01|--max-amount <USD>/);
+  assert.match(fund.description, /network-fee ceiling is 0\.01 USDC\.e/);
+  assert.match(fund.description, /no hosted MPP gateway or client API key/);
   assert.match(fund.description, /pact fund <id> --rail-address <address> --proof-stdin/);
-  assert.match(fund.description, /Never paste a payment credential, proof, or wallet secret into MCP or chat/);
+  assert.match(fund.description, /interactive TTY input is hidden/i);
+  assert.match(fund.description, /Never paste a payment credential, proof, OTP, or wallet secret into MCP or chat/);
   assert.equal(fund.inputSchema.additionalProperties, false);
   assert.deepEqual(Object.keys(fund.inputSchema.properties), ["pactId"]);
   assert.doesNotMatch(JSON.stringify(fund.inputSchema), /proof|otp/i);

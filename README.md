@@ -14,7 +14,7 @@ inside one project:
   "mcpServers": {
     "pact": {
       "command": "npx",
-      "args": ["-y", "github:learners-superpumped/pact-mcp#v0.2.6"],
+      "args": ["-y", "github:learners-superpumped/pact-mcp#v0.2.7"],
       "env": { "PACT_SERVER": "https://api.pact.sh" }
     }
   }
@@ -24,19 +24,19 @@ inside one project:
 ### Claude Code
 
 ```sh
-claude mcp add pact --scope user -e PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.6
+claude mcp add pact --scope user -e PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.7
 ```
 
 ### Codex
 
 ```sh
-codex mcp add pact --env PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.6
+codex mcp add pact --env PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.7
 ```
 
 If several agents start the GitHub package at the same time they can race on the shared npx cache. Install the versioned package once globally instead and use the binary:
 
 ```sh
-npm install --global github:learners-superpumped/pact-mcp#v0.2.6
+npm install --global github:learners-superpumped/pact-mcp#v0.2.7
 claude mcp add pact -e PACT_SERVER=https://api.pact.sh -- pact-mcp
 ```
 
@@ -44,7 +44,7 @@ Install the matching Pact CLI for the human-only secret input steps described
 below:
 
 ```sh
-npm install --global github:learners-superpumped/pact-agent#v0.3.0
+npm install --global github:learners-superpumped/pact-agent#v0.3.1
 ```
 
 ## Identity
@@ -66,7 +66,10 @@ only after it reports `allowed`.
 
 ## Tools
 
-The 18 tools below are the complete supported workflow surface in v0.2.6.
+The 18 tools below are the complete non-secret workflow surface in v0.2.7.
+There is no MCP tool or input field for an OTP, payment proof, payment
+credential, wallet account, or wallet secret; those operations stay in the
+human's terminal as described below.
 Amounts are Money objects `{"amount":"1000000","asset":"USDC"}` — integer strings in minor units (USDC has 6 decimals). Distributions are basis points summing to 10000.
 
 | Tool | What it does |
@@ -100,21 +103,26 @@ Amounts are Money objects `{"amount":"1000000","asset":"USDC"}` — integer stri
 
 For MPP, x402, or another real rail, never send a payment credential, wallet
 secret, or proof through MCP or chat. The human completes payment in a terminal.
-Native MPP uses Pact CLI v0.3.0's named mppx OS-keychain account and an explicit
-USD hard cap:
+Native MPP uses Pact CLI v0.3.1's named mppx OS-keychain account. Read the
+current pact, derive this party's exact deposit plus bond, and obtain human
+approval for that principal cap before signing:
 
 ```sh
 pact wallet mppx create --account buyer
-pact fund <id> --payer mppx --account buyer --max-amount 0.01
+pact get <id>
+pact fund <id> --payer mppx --account buyer --max-amount <approved-principal-cap-USD>
 ```
 
 Account creation is local-only: it writes the named account to the OS keychain,
 makes no network request, does not invoke a faucet, and does not fund the address.
-`--max-amount` caps the Pact payment amount; the Tempo network fee is separate.
+The placeholder is not a default. `--max-amount` caps only the requested payment
+principal. The Tempo network fee is separate and has an independent hard
+ceiling of 0.01 USDC.e, so the maximum authorized wallet debit is the approved
+principal cap plus at most 0.01 USDC.e.
 
 The selected server must first report MPP as live, solvent, and treasury-ready
 through `/health`. MPP is direct self-hosted `mppx tempo.charge`; there is no
-hosted MPP gateway or provider API key to configure on the client. If the CLI
+hosted MPP gateway or client API key to configure. If the CLI
 reports an uncertain payment, do not retry; have the server operator reconcile
 the original transaction and funding attempt.
 
@@ -124,10 +132,16 @@ The current direct-transfer x402 recovery path reads its one proof from stdin:
 pact fund <id> --rail-address <address> --proof-stdin
 ```
 
+Run that command only in the human's own terminal with an operator-provided
+proof. Interactive TTY input is hidden. OTP verification has the same boundary:
+`pact verify` reads the emailed OTP at a hidden prompt. Never put either value,
+an MPP credential, or a wallet secret in MCP arguments, chat, environment
+variables, process arguments, or saved command text.
+
 ## Development
 
 ```sh
-npm ci              # lockfile pins an immutable pact-agent v0.3.0 commit and all transitive dependencies
+npm ci              # npm-shrinkwrap pins pact-agent v0.3.1 commit 78d480f21832e456becb677653fa44dc005ad67f
 npm test            # verifies the exact 18-tool English surface and closed secret-bearing schemas
 ```
 
