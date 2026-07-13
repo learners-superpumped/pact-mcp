@@ -1,16 +1,16 @@
 {
   "name": "pact-mcp",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "pact-mcp",
-      "version": "0.2.6",
+      "version": "0.2.7",
       "license": "MIT",
       "dependencies": {
         "@modelcontextprotocol/sdk": "^1.0.0",
-        "pact-agent": "https://github.com/learners-superpumped/pact-agent/archive/95908926296f48c40d9edaaf6049632d90f782fc.tar.gz",
+        "pact-agent": "https://github.com/learners-superpumped/pact-agent/archive/78d480f21832e456becb677653fa44dc005ad67f.tar.gz",
         "zod": "^3.25.0"
       },
       "bin": {
@@ -1095,9 +1095,9 @@
       }
     },
     "node_modules/pact-agent": {
-      "version": "0.3.0",
-      "resolved": "https://github.com/learners-superpumped/pact-agent/archive/95908926296f48c40d9edaaf6049632d90f782fc.tar.gz",
-      "integrity": "sha512-VHi6+ULTxIi6o+JDAiozaKA1aOXuSCC/jfaJQqdLOC10zYrjGypVZ2QlyO4qL2WZVR65ktNIKQd8Nm6wmyd9Xg==",
+      "version": "0.3.1",
+      "resolved": "https://github.com/learners-superpumped/pact-agent/archive/78d480f21832e456becb677653fa44dc005ad67f.tar.gz",
+      "integrity": "sha512-NurcDMJ7FsiemW0jMvk0eVr2vgCFMCQcm2TfX+FW9E48bkLYQfbfm4fyz9JEDqutyGEMPMdWfDQMFG4Jqe7oqQ==",
       "license": "MIT",
       "dependencies": {
         "@noble/ed25519": "^2.1.0",
