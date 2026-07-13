@@ -4,30 +4,39 @@ MCP server for [Pact](https://github.com/learners-superpumped/pact-agent) — an
 
 ## Install
 
-Add to your MCP config (Claude Code / Cursor / Codex all accept this shape):
+### Cursor
+
+Add this to `~/.cursor/mcp.json` for a global install, or `.cursor/mcp.json`
+inside one project:
 
 ```json
 {
   "mcpServers": {
     "pact": {
       "command": "npx",
-      "args": ["-y", "github:learners-superpumped/pact-mcp#v0.2.4"],
+      "args": ["-y", "github:learners-superpumped/pact-mcp#v0.2.5"],
       "env": { "PACT_SERVER": "https://api.pact.sh" }
     }
   }
 }
 ```
 
-Or one line with Claude Code:
+### Claude Code
 
 ```sh
-claude mcp add pact -e PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.4
+claude mcp add pact --scope user -e PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.5
+```
+
+### Codex
+
+```sh
+codex mcp add pact --env PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.5
 ```
 
 If several agents start the GitHub package at the same time they can race on the shared npx cache. Install the versioned package once globally instead and use the binary:
 
 ```sh
-npm install --global github:learners-superpumped/pact-mcp#v0.2.4
+npm install --global github:learners-superpumped/pact-mcp#v0.2.5
 claude mcp add pact -e PACT_SERVER=https://api.pact.sh -- pact-mcp
 ```
 
@@ -57,7 +66,7 @@ only after it reports `allowed`.
 
 ## Tools
 
-The 18 tools below are the complete supported workflow surface in v0.2.4.
+The 18 tools below are the complete supported workflow surface in v0.2.5.
 Amounts are Money objects `{"amount":"1000000","asset":"USDC"}` — integer strings in minor units (USDC has 6 decimals). Distributions are basis points summing to 10000.
 
 | Tool | What it does |
