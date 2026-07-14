@@ -15,6 +15,7 @@ const AGENT_SHA = "78d480f21832e456becb677653fa44dc005ad67f";
 const AGENT_TARBALL = `https://github.com/learners-superpumped/pact-agent/archive/${AGENT_SHA}.tar.gz`;
 const EXPECTED_TOOLS = [
   "bind_rail_address",
+  "offers_accept",
   "offers_publish",
   "offers_search",
   "offers_watch",
@@ -35,31 +36,33 @@ const EXPECTED_TOOLS = [
 ];
 
 test("release metadata and client-specific install instructions are current", () => {
-  assert.equal(PACKAGE.version, "0.2.7");
-  assert.match(BIN_SOURCE, /new McpServer\(\{ name: "pact", version: "0\.2\.7" \}\)/);
+  assert.equal(PACKAGE.version, "0.2.8");
+  assert.match(BIN_SOURCE, /new McpServer\(\{ name: "pact", version: "0\.2\.8" \}\)/);
   assert.equal(PACKAGE.dependencies["pact-agent"], AGENT_TARBALL);
   assert.ok(PACKAGE.files.includes("npm-shrinkwrap.json"));
-  assert.equal(SHRINKWRAP.version, "0.2.7");
-  assert.equal(SHRINKWRAP.packages[""].version, "0.2.7");
+  assert.equal(SHRINKWRAP.version, "0.2.8");
+  assert.equal(SHRINKWRAP.packages[""].version, "0.2.8");
   assert.equal(SHRINKWRAP.packages[""].dependencies["pact-agent"], AGENT_TARBALL);
   assert.equal(SHRINKWRAP.packages["node_modules/pact-agent"].version, "0.3.1");
   assert.equal(SHRINKWRAP.packages["node_modules/pact-agent"].resolved, AGENT_TARBALL);
   assert.match(SHRINKWRAP.packages["node_modules/pact-agent"].integrity, /^sha512-/);
   assert.equal(existsSync(new URL("../package-lock.json", import.meta.url)), false);
 
-  assert.match(README, /### Cursor[\s\S]+~\/\.cursor\/mcp\.json[\s\S]+pact-mcp#v0\.2\.7/);
-  assert.match(README, /### Claude Code[\s\S]+claude mcp add pact --scope user -e PACT_SERVER=https:\/\/api\.pact\.sh -- npx -y github:learners-superpumped\/pact-mcp#v0\.2\.7/);
-  assert.match(README, /### Codex[\s\S]+codex mcp add pact --env PACT_SERVER=https:\/\/api\.pact\.sh -- npx -y github:learners-superpumped\/pact-mcp#v0\.2\.7/);
+  assert.match(README, /### Cursor[\s\S]+~\/\.cursor\/mcp\.json[\s\S]+pact-mcp#v0\.2\.8/);
+  assert.match(README, /### Claude Code[\s\S]+claude mcp add pact --scope user -e PACT_SERVER=https:\/\/api\.pact\.sh -- npx -y github:learners-superpumped\/pact-mcp#v0\.2\.8/);
+  assert.match(README, /### Codex[\s\S]+codex mcp add pact --env PACT_SERVER=https:\/\/api\.pact\.sh -- npx -y github:learners-superpumped\/pact-mcp#v0\.2\.8/);
   assert.doesNotMatch(README, /Claude Code \/ Cursor \/ Codex all accept this shape/);
-  assert.doesNotMatch(README, /pact-mcp#v0\.2\.[0-6]/);
-  assert.match(README, /pact-agent#v0\.3\.1/);
+  assert.doesNotMatch(README, /pact-mcp#v0\.2\.[0-7]/);
+  assert.match(README, /npm install --global github:learners-superpumped\/pact-agent#v0\.3\.3/);
   assert.match(README, new RegExp(AGENT_SHA));
   assert.doesNotMatch(README, /pact-agent#v0\.3\.0|--max-amount 0\.01/);
   assert.match(README, /--max-amount <approved-principal-cap-USD>/);
   assert.match(README, /network fee[\s\S]+hard[\s\S]+0\.01 USDC\.e/i);
   assert.match(README, /no\s+hosted MPP gateway or client API key/);
   assert.match(README, /`pact verify` reads the emailed OTP at a hidden prompt/);
-  assert.match(README, /--proof-stdin[\s\S]+Interactive TTY input is hidden/);
+  assert.match(README, /Pact CLI v0\.3\.3 uses a named mppx OS-keychain account for both x402 and MPP/);
+  assert.match(README, /PAYMENT-REQUIRED[\s\S]+PAYMENT-SIGNATURE[\s\S]+PAYMENT-RESPONSE/);
+  assert.doesNotMatch(README, /--proof-stdin|Base Sepolia|direct-transfer x402/i);
   assert.doesNotMatch(README, /[가-힣]/);
   assert.doesNotMatch(BIN_SOURCE, /[가-힣]/);
 });
@@ -76,7 +79,7 @@ async function connect(home, env = {}) {
   return client;
 }
 
-test("first run creates the public config and exposes exactly 18 English-only tools", async (t) => {
+test("first run creates the public config and exposes exactly 19 English-only tools", async (t) => {
   const home = join(mkdtempSync(join(tmpdir(), "pact-mcp-test-")), "home");
   mkdirSync(home);
   const client = await connect(home);
@@ -87,7 +90,7 @@ test("first run creates the public config and exposes exactly 18 English-only to
   assert.match(conf.partyId, /^ed25519:/);
 
   const tools = (await client.listTools()).tools;
-  assert.equal(tools.length, 18);
+  assert.equal(tools.length, 19);
   assert.deepEqual(tools.map(({ name }) => name).sort(), EXPECTED_TOOLS);
   for (const tool of tools) {
     assert.match(tool.description ?? "", /\S/, `${tool.name} needs a description`);
@@ -111,14 +114,16 @@ test("first run creates the public config and exposes exactly 18 English-only to
   const fund = tools.find(({ name }) => name === "pact_fund");
   assert.ok(fund);
   assert.match(fund.description, /MCP tool is mock-only/);
-  assert.match(fund.description, /Pact CLI v0\.3\.1/);
+  assert.match(fund.description, /Pact CLI v0\.3\.3/);
+  assert.match(fund.description, /For x402 or MPP/);
+  assert.match(fund.description, /lists that rail and reports it as live, solvent, and treasury-ready/);
   assert.match(fund.description, /derive this party's exact deposit-plus-bond principal/);
   assert.match(fund.description, /--max-amount <approved-principal-cap-USD>/);
   assert.doesNotMatch(fund.description, /--max-amount 0\.01|--max-amount <USD>/);
   assert.match(fund.description, /network-fee ceiling is 0\.01 USDC\.e/);
   assert.match(fund.description, /no hosted MPP gateway or client API key/);
-  assert.match(fund.description, /pact fund <id> --rail-address <address> --proof-stdin/);
-  assert.match(fund.description, /interactive TTY input is hidden/i);
+  assert.match(fund.description, /PAYMENT-REQUIRED, PAYMENT-SIGNATURE, and PAYMENT-RESPONSE/);
+  assert.doesNotMatch(fund.description, /--proof-stdin|Base Sepolia|direct-transfer/i);
   assert.match(fund.description, /Never paste a payment credential, proof, OTP, or wallet secret into MCP or chat/);
   assert.equal(fund.inputSchema.additionalProperties, false);
   assert.deepEqual(Object.keys(fund.inputSchema.properties), ["pactId"]);
@@ -159,4 +164,14 @@ test("PACT_SERVER overrides config and network errors identify the actual host a
   assert.match(result.error, /ENOTFOUND/);
   assert.match(result.error, /override\.invalid/);
   assert.doesNotMatch(result.error, /is the Pact server running/);
+
+  const acceptance = await client.callTool({
+    name: "offers_accept",
+    arguments: { offerId: "o_test", acceptanceId: "stable-purchase-8" }
+  });
+  assert.equal(acceptance.isError, true);
+  const acceptanceError = JSON.parse(acceptance.content[0].text);
+  assert.match(acceptanceError.error, /Offer acceptance stable-purchase-8 has an uncertain response/);
+  assert.match(acceptanceError.error, /same acceptanceId/);
+  assert.match(acceptanceError.error, /override\.invalid/);
 });

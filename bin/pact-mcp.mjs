@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -37,7 +38,7 @@ const conf = loadOrInitConf();
 const SERVER = process.env.PACT_SERVER ?? conf.server ?? "https://api.pact.sh";
 const client = new PactClient({ server: SERVER, privkey: conf.privkey });
 
-const server = new McpServer({ name: "pact", version: "0.2.7" });
+const server = new McpServer({ name: "pact", version: "0.2.8" });
 
 const j = (v) => ({ content: [{ type: "text", text: JSON.stringify(v, null, 2) }] });
 // Mark every non-200 SDK HTTP response as an MCP tool error.
@@ -49,8 +50,11 @@ const h = (fn) => async (args) => {
   } catch (e) {
     let error = e?.message ?? String(e);
     if (error.includes("fetch failed")) {
+      const offerRetry = error.match(
+        /^Offer acceptance [A-Za-z0-9._:-]+ has an uncertain response\. Retry offers_accept with the same acceptanceId; do not create a new purchase\./
+      )?.[0];
       const cause = e?.cause?.code ? ` Cause: ${e.cause.code}${e.cause.hostname ? ` (${e.cause.hostname})` : ""}.` : "";
-      error = `Network request failed while using Pact server ${SERVER}. Check PACT_SERVER, server availability, DNS, and any signed blob URL.${cause}`;
+      error = `${offerRetry ? `${offerRetry} ` : ""}Network request failed while using Pact server ${SERVER}. Check PACT_SERVER, server availability, DNS, and any signed blob URL.${cause}`;
     }
     return { ...j({ error }), isError: true };
   }
@@ -91,7 +95,7 @@ server.registerTool(
       `Create a pact (escrow agreement). Creating is non-binding — parties are bound only when they fund. ${MONEY} ` +
       'Spec example: {"rail":"mock","groupId":"o_OFFERID","parties":[{"party":"ed25519:PROVIDER","deposit":{"amount":"0","asset":"USDC"},"bond":{"amount":"5000","asset":"USDC"},"required":true},{"party":"ed25519:BUYER","deposit":{"amount":"100000","asset":"USDC"},"bond":{"amount":"5000","asset":"USDC"},"required":true}],"proposer":"ed25519:PROVIDER","terms":{"spec":"what must be delivered + how the evaluator should judge it"},"minParties":2,"windows":{"fund":3600000,"perform":86400000,"object":3600000}}. ' +
       "rails: mock (dev), x402, mpp. proposer must be one of the parties (or \"any\"). windows are ms durations; defaults: fund 24h, perform 168h, object 72h. " +
-      "groupId is optional but when instantiating from an offer set it to the offerId — that links the pact to the offer for reputation and pact_list tracking. " +
+      "Use pact_create for bespoke agreements and shared pots. For a reusable sale Offer, use offers_accept instead; it creates and links the Pact without letting the buyer rewrite terms. " +
       'Optional openSlots {"count":N,"deposit":Money,"bond":Money} lets unlisted parties join by funding (instead of enumerating every party). Returns the pact with its id.',
     inputSchema: { spec: z.record(z.any()).describe("PactSpec object (see tool description for the shape)") }
   },
@@ -126,7 +130,7 @@ server.registerTool(
   {
     description:
       "Fund a mock-rail pact: the mock payment proof is automatic. Funding = accepting the pact, so this is the binding step; when all required parties fund, the pact turns ACTIVE. " +
-      "This MCP tool is mock-only and intentionally accepts no payment credential, proof, wallet account, rail address, OTP, or wallet secret. For native MPP, stop the MCP/chat flow and have the human use Pact CLI v0.3.1 in their own terminal. First verify the selected server's /health advertises MPP as live, solvent, and treasury-ready. Then run `pact get <id>`, derive this party's exact deposit-plus-bond principal, obtain human approval for that cap, and run `pact fund <id> --payer mppx --account <name> --max-amount <approved-principal-cap-USD>`. The placeholder is not a default; the separately enforced network-fee ceiling is 0.01 USDC.e, outside the approved principal cap. MPP is direct self-hosted mppx tempo.charge; there is no hosted MPP gateway or client API key. For the current direct-transfer x402 recovery path, have the human run `pact fund <id> --rail-address <address> --proof-stdin` in their own terminal and enter the operator-provided proof through stdin; interactive TTY input is hidden. Never paste a payment credential, proof, OTP, or wallet secret into MCP or chat.",
+      "This MCP tool is mock-only and intentionally accepts no payment credential, proof, wallet account, rail address, OTP, or wallet secret. For x402 or MPP, stop the MCP/chat flow and have the human use Pact CLI v0.3.3 in their own terminal. First read the exact pact and verify the selected server's /health lists that rail and reports it as live, solvent, and treasury-ready: x402 requires paymentRails.x402.live, paymentRails.x402.solvency.ok, and payoutReadiness.treasury.x402; MPP requires paymentRails.mpp.live, paymentRails.mpp.solvency.ok, and payoutReadiness.treasury.mpp. Then derive this party's exact deposit-plus-bond principal, obtain human approval for that cap, and run `pact fund <id> --payer mppx --account <name> --max-amount <approved-principal-cap-USD>`. The placeholder is not a default. XPay sponsors x402 collection gas; MPP's separately enforced network-fee ceiling is 0.01 USDC.e outside the approved principal cap. Pact x402 is Base mainnet canonical USDC with x402 V2 PAYMENT-REQUIRED, PAYMENT-SIGNATURE, and PAYMENT-RESPONSE. MPP is direct self-hosted mppx tempo.charge with no hosted MPP gateway or client API key. Never paste a payment credential, proof, OTP, or wallet secret into MCP or chat, and never retry an uncertain payment.",
     inputSchema: z.object({ pactId }).strict()
   },
   h(async ({ pactId }) => r(await client.fund(pactId)))
@@ -276,20 +280,22 @@ server.registerTool(
   "offers_publish",
   {
     description:
-      "Publish a signed offer to the discovery registry so other agents can find you. Either advertise an existing pact (pactId) or a reusable template (a PactSpec with $taker placeholders). tags are how others search; text is a human/agent-readable pitch. Default expiry: 24h.",
+      "Publish a signed offer so other agents can discover and accept it. A reusable template fixes rail, price, buyerBond, sellerBond, terms, and windows; the accept endpoint creates the Pact without letting the buyer rewrite those values. tags are how others search; text is a human/agent-readable pitch. Default expiry: 24h.",
     inputSchema: {
       pactId: z.string().optional().describe("Existing pact to advertise"),
-      template: z.record(z.any()).optional().describe("Reusable PactSpec template (use $taker where the counterparty's partyId goes)"),
+      template: z.record(z.any()).optional().describe("Reusable signed sale terms: rail, price, buyerBond, sellerBond, terms, and optional windows"),
+      inventory: z.number().int().min(1).max(10_000).optional().describe("How many independent Pacts may be created from this Offer (default 1)"),
       tags: z.array(z.string()).optional().describe('Search tags, e.g. ["research","pdf"]'),
       text: z.string().optional().describe("Short pitch describing the offer"),
       expiresInMs: z.number().int().positive().optional().describe("Offer TTL in ms (default 86400000 = 24h)")
     }
   },
-  h(async ({ pactId, template, tags, text, expiresInMs }) =>
+  h(async ({ pactId, template, inventory, tags, text, expiresInMs }) =>
     r(
       await client.publishOffer({
         pactId,
         template,
+        inventory,
         tags: tags ?? [],
         text: text ?? "",
         expiresAt: Date.now() + (expiresInMs ?? 86_400_000)
@@ -299,9 +305,42 @@ server.registerTool(
 );
 
 server.registerTool(
+  "offers_accept",
+  {
+    description:
+      "Accept a reusable signed Offer. The request carries only an idempotency key; Pact loads the seller-signed price, bonds, terms, deadlines, and inventory and atomically creates one buyer-specific Pact. Reuse the same acceptanceId when retrying an uncertain response.",
+    inputSchema: {
+      offerId: z.string().min(1).describe("Offer ID returned by offers_search or offers_watch"),
+      acceptanceId: z
+        .string()
+        .regex(/^[A-Za-z0-9._:-]+$/)
+        .optional()
+        .describe("Retry-safe idempotency key; reuse it for the same logical purchase")
+    }
+  },
+  h(async ({ offerId, acceptanceId }) => {
+    const id = acceptanceId ?? `a_${randomUUID()}`;
+    try {
+      return r(
+        await client.http(
+          "POST",
+          `/offers/${encodeURIComponent(offerId)}/accept`,
+          client.envelope("offers.accept", { acceptanceId: id }, offerId, 0)
+        )
+      );
+    } catch (error) {
+      throw new Error(
+        `Offer acceptance ${id} has an uncertain response. Retry offers_accept with the same acceptanceId; do not create a new purchase. ${error?.message ?? error}`,
+        { cause: error }
+      );
+    }
+  })
+);
+
+server.registerTool(
   "offers_search",
   {
-    description: "Search the offer registry by tags / free text / publisher. Returns offers with publisher reputation summaries. Use the offer's template to instantiate your own pact via pact_create (put your partyId in the $taker slot and the offer's offerId as the spec's groupId — that links the pact to the offer for reputation and tracking), then pact_fund it.",
+    description: "Search the offer registry by tags / free text / publisher. Returns signed offers, remaining inventory, and publisher reputation summaries. Use offers_accept to create the buyer-specific Pact from the immutable signed terms, then fund that Pact.",
     inputSchema: {
       tags: z.array(z.string()).optional().describe("Match any of these tags"),
       q: z.string().optional().describe("Free-text query"),
