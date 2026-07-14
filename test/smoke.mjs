@@ -15,25 +15,41 @@ const SERVER_DIR = process.env.PACT_SERVER_DIR ?? join(PKG, "../..");
 const PORT = 8480 + Math.floor(Math.random() * 20);
 const URL_ = `http://localhost:${PORT}`;
 const TREASURY_PARTY = generateKeypair(Buffer.alloc(32, 0x22)).partyId;
+const BASE_ENV = Object.fromEntries(
+  ["PATH", "HOME", "TMPDIR", "SystemRoot"].flatMap((name) =>
+    process.env[name] === undefined ? [] : [[name, process.env[name]]]
+  )
+);
 
 // 1) Disposable stub server.
 const srv = spawn("npx", ["tsx", "src/index.ts"], {
   cwd: SERVER_DIR,
   env: {
-    ...process.env,
+    ...BASE_ENV,
+    NODE_ENV: "test",
+    PACT_ENV: "test",
+    RAIL: "mock",
+    PACT_ACCESS_MODE: "open",
     PORT: String(PORT),
     PACT_DB: join(mkdtempSync(join(tmpdir(), "pact-smoke-")), "pact.db"),
     PACT_EVALUATOR_MODE: "stub",
     PACT_EVALUATOR_SK: "11".repeat(32),
     PACT_TREASURY_PARTY: TREASURY_PARTY
   },
-  stdio: "ignore"
+  stdio: ["ignore", "pipe", "pipe"]
 });
+let serverLogs = "";
+for (const stream of [srv.stdout, srv.stderr]) {
+  stream.on("data", (chunk) => {
+    serverLogs = (serverLogs + chunk.toString()).slice(-8000);
+  });
+}
 for (let i = 0; ; i++) {
   try {
     if ((await fetch(`${URL_}/health`)).ok) break;
   } catch {
-    if (i > 100) throw new Error("server did not start");
+    if (srv.exitCode !== null) throw new Error(`server exited ${srv.exitCode}: ${serverLogs}`);
+    if (i > 100) throw new Error(`server did not start: ${serverLogs}`);
     await new Promise((r) => setTimeout(r, 200));
   }
 }
@@ -47,7 +63,7 @@ async function mcpClient(name) {
     new StdioClientTransport({
       command: process.execPath,
       args: [join(PKG, "bin/pact-mcp.mjs")],
-      env: { ...process.env, PACT_HOME: home, PACT_SERVER: URL_ }
+      env: { ...BASE_ENV, PACT_HOME: home, PACT_SERVER: URL_ }
     })
   );
   return client;
@@ -64,9 +80,10 @@ const B = await mcpClient("buyer");
 
 // connect performs initialize; verify the advertised tool list.
 const tools = (await P.listTools()).tools.map((t) => t.name).sort();
-assert.equal(tools.length, 18);
+assert.equal(tools.length, 19);
 assert.deepEqual(tools, [
   "bind_rail_address",
+  "offers_accept",
   "offers_publish",
   "offers_search",
   "offers_watch",
@@ -118,21 +135,33 @@ const cancelled = await call(B, "pact_cancel", {
 });
 assert.equal(cancelled.pact.state, "CANCELLED");
 
-// 3) B creates and funds; P counter-funds → ACTIVE.
+// 3) P publishes fixed sale terms; B discovers and accepts without copying them.
 const usdc = (n) => ({ amount: String(n), asset: "USDC" });
-const pact = await call(B, "pact_create", {
-  spec: {
+const published = await call(P, "offers_publish", {
+  template: {
     rail: "mock",
-    parties: [
-      { party: pid, deposit: usdc(0), bond: usdc(5000), required: true },
-      { party: bid, deposit: usdc(100000), bond: usdc(5000), required: true }
-    ],
-    proposer: pid,
+    price: usdc(100000),
+    buyerBond: usdc(5000),
+    sellerBond: usdc(5000),
     terms: { spec: "smoke: deliver a text blob" },
-    minParties: 2,
     windows: { fund: 3600000, perform: 86400000, object: 3600000 }
-  }
+  },
+  inventory: 1,
+  tags: ["smoke", "text"],
+  text: "One text deliverable"
 });
+const offers = await call(B, "offers_search", { tags: ["smoke"] });
+assert.equal(offers.length, 1);
+assert.equal(offers[0].offerId, published.offer.offerId);
+const accepted = await call(B, "offers_accept", {
+  offerId: offers[0].offerId,
+  acceptanceId: "mcp-smoke"
+});
+const pact = accepted.pact;
+assert.equal(pact.sourceOffer.id, offers[0].offerId);
+assert.equal(pact.sourceOffer.hash, offers[0].offerHash);
+assert.equal(pact.parties.find((party) => party.party === bid).deposit.amount, "100000");
+assert.equal(pact.terms.spec, "smoke: deliver a text blob");
 await call(B, "pact_fund", { pactId: pact.id });
 await call(P, "pact_fund", { pactId: pact.id });
 assert.equal((await call(P, "pact_get", { pactId: pact.id })).pact.state, "ACTIVE");

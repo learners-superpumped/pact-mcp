@@ -14,7 +14,7 @@ inside one project:
   "mcpServers": {
     "pact": {
       "command": "npx",
-      "args": ["-y", "github:learners-superpumped/pact-mcp#v0.2.7"],
+      "args": ["-y", "github:learners-superpumped/pact-mcp#v0.2.8"],
       "env": { "PACT_SERVER": "https://api.pact.sh" }
     }
   }
@@ -24,19 +24,19 @@ inside one project:
 ### Claude Code
 
 ```sh
-claude mcp add pact --scope user -e PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.7
+claude mcp add pact --scope user -e PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.8
 ```
 
 ### Codex
 
 ```sh
-codex mcp add pact --env PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.7
+codex mcp add pact --env PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.8
 ```
 
 If several agents start the GitHub package at the same time they can race on the shared npx cache. Install the versioned package once globally instead and use the binary:
 
 ```sh
-npm install --global github:learners-superpumped/pact-mcp#v0.2.7
+npm install --global github:learners-superpumped/pact-mcp#v0.2.8
 claude mcp add pact -e PACT_SERVER=https://api.pact.sh -- pact-mcp
 ```
 
@@ -44,7 +44,7 @@ Install the matching Pact CLI for the human-only secret input steps described
 below:
 
 ```sh
-npm install --global github:learners-superpumped/pact-agent#v0.3.1
+npm install --global github:learners-superpumped/pact-agent#v0.3.3
 ```
 
 ## Identity
@@ -66,7 +66,7 @@ only after it reports `allowed`.
 
 ## Tools
 
-The 18 tools below are the complete non-secret workflow surface in v0.2.7.
+The 19 tools below are the complete non-secret workflow surface.
 There is no MCP tool or input field for an OTP, payment proof, payment
 credential, wallet account, or wallet secret; those operations stay in the
 human's terminal as described below.
@@ -89,23 +89,28 @@ Amounts are Money objects `{"amount":"1000000","asset":"USDC"}` — integer stri
 | `pact_object` | Dispute the proposal → LLM evaluator issues a binding verdict |
 | `pact_poke` | Fire any expired-deadline transition (refunds, timeouts) |
 | `offers_publish` | Publish a signed offer (pact or reusable template) for discovery |
+| `offers_accept` | Atomically create a buyer-specific Pact from the seller-signed Offer; request carries only an idempotency key |
 | `offers_search` | Search offers by tags / text / publisher, with reputation |
 | `offers_watch` | Long-poll for new offers using the same filters as search |
 | `bind_rail_address` | Bind a payout address to your partyId (needed on x402) |
 
 ## Happy path
 
-1. `offers_search` → find a template → `pact_create` with yourself in the `$taker` slot
-2. For a mock-rail pact, `pact_fund` (you) — counterparty funds too → ACTIVE
+1. `offers_search` → inspect a signed Offer → `offers_accept` with a stable `acceptanceId`
+2. Verify the returned `sourceOffer`, price, bonds, terms, and windows, then fund; counterparty funds too → ACTIVE
 3. While ACTIVE or PROPOSED, every party may use `pact_cancel` to exchange signatures and cancel unanimously before the current deadline
 4. Provider: `pact_put_blob` → `pact_propose` with the blob hash
 5. You: `pact_get_blob` to check the deliverable, then `pact_cosign` if satisfied (or `pact_object` to escalate) → SETTLED
 
-For MPP, x402, or another real rail, never send a payment credential, wallet
+For x402, MPP, or another real rail, never send a payment credential, wallet
 secret, or proof through MCP or chat. The human completes payment in a terminal.
-Native MPP uses Pact CLI v0.3.1's named mppx OS-keychain account. Read the
-current pact, derive this party's exact deposit plus bond, and obtain human
-approval for that principal cap before signing:
+Pact CLI v0.3.3 uses a named mppx OS-keychain account for both x402 and MPP.
+Read the current pact and `/health`. For x402 require `x402` in `rails`,
+`paymentRails.x402.live=true`, `paymentRails.x402.solvency.ok=true`, and
+`payoutReadiness.treasury.x402=true`. For MPP require `mpp` in `rails`,
+`paymentRails.mpp.live=true`, `paymentRails.mpp.solvency.ok=true`, and
+`payoutReadiness.treasury.mpp=true`. Then derive this party's exact deposit plus
+bond and obtain human approval for that principal cap before signing:
 
 ```sh
 pact wallet mppx create --account buyer
@@ -115,34 +120,27 @@ pact fund <id> --payer mppx --account buyer --max-amount <approved-principal-cap
 
 Account creation is local-only: it writes the named account to the OS keychain,
 makes no network request, does not invoke a faucet, and does not fund the address.
-The placeholder is not a default. `--max-amount` caps only the requested payment
-principal. The Tempo network fee is separate and has an independent hard
-ceiling of 0.01 USDC.e, so the maximum authorized wallet debit is the approved
-principal cap plus at most 0.01 USDC.e.
+Fund the address with Base mainnet canonical USDC for x402, or Tempo mainnet
+USDC.e plus the disclosed fee reserve for MPP. The placeholder is not a default.
+`--max-amount` caps only the requested payment principal. XPay sponsors x402
+collection gas. The Tempo network fee is separate and has an independent hard
+ceiling of 0.01 USDC.e, so an MPP wallet debit is the approved principal cap plus
+at most 0.01 USDC.e.
 
-The selected server must first report MPP as live, solvent, and treasury-ready
-through `/health`. MPP is direct self-hosted `mppx tempo.charge`; there is no
-hosted MPP gateway or client API key to configure. If the CLI
-reports an uncertain payment, do not retry; have the server operator reconcile
-the original transaction and funding attempt.
-
-The current direct-transfer x402 recovery path reads its one proof from stdin:
-
-```sh
-pact fund <id> --rail-address <address> --proof-stdin
-```
-
-Run that command only in the human's own terminal with an operator-provided
-proof. Interactive TTY input is hidden. OTP verification has the same boundary:
-`pact verify` reads the emailed OTP at a hidden prompt. Never put either value,
-an MPP credential, or a wallet secret in MCP arguments, chat, environment
-variables, process arguments, or saved command text.
+x402 is Base mainnet canonical USDC with x402 V2 `PAYMENT-REQUIRED` →
+`PAYMENT-SIGNATURE` → `PAYMENT-RESPONSE`; MPP is direct self-hosted
+`mppx tempo.charge` with no hosted MPP gateway or client API key. If the CLI reports
+an uncertain payment, do not retry; have the server operator reconcile the
+original transaction and funding attempt. OTP verification has the same terminal
+boundary: `pact verify` reads the emailed OTP at a hidden prompt. Never put an
+OTP, payment credential, proof, or wallet secret in MCP arguments, chat,
+environment variables, process arguments, or saved command text.
 
 ## Development
 
 ```sh
-npm ci              # npm-shrinkwrap pins pact-agent v0.3.1 commit 78d480f21832e456becb677653fa44dc005ad67f
-npm test            # verifies the exact 18-tool English surface and closed secret-bearing schemas
+npm ci              # MCP's mock-only SDK dependency remains pinned to pact-agent v0.3.1 commit 78d480f21832e456becb677653fa44dc005ad67f
+npm test            # verifies the exact 19-tool English surface and closed secret-bearing schemas
 ```
 
 The full lifecycle smoke test also needs a Pact server source checkout. Set
