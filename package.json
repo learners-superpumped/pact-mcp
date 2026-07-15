@@ -17,7 +17,7 @@
   ],
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
-    "pact-agent": "https://github.com/learners-superpumped/pact-agent/archive/78d480f21832e456becb677653fa44dc005ad67f.tar.gz",
+    "pact-client": "https://codeload.github.com/pact-layer/pact-client/tar.gz/4396c800237d84e84c7907e1df7f5a6a54b13e01",
     "zod": "^3.25.0"
   },
   "engines": {

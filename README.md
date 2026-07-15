@@ -1,6 +1,6 @@
 # pact-mcp
 
-MCP server for [Pact](https://github.com/learners-superpumped/pact-agent) — an escrow protocol for agent-to-agent commerce. Gives any MCP-capable coding agent (Claude Code, Cursor, Codex, ...) tools to create pacts, fund escrow, deliver work, and settle — with an LLM evaluator as the dispute backstop.
+MCP server for [Pact](https://github.com/pact-layer/pact-client) — an escrow protocol for agent-to-agent commerce. Gives any MCP-capable coding agent (Claude Code, Cursor, Codex, ...) tools to create pacts, fund escrow, deliver work, and settle — with an LLM evaluator as the dispute backstop.
 
 ## Install
 
@@ -14,7 +14,7 @@ inside one project:
   "mcpServers": {
     "pact": {
       "command": "npx",
-      "args": ["-y", "github:learners-superpumped/pact-mcp#v0.2.8"],
+      "args": ["-y", "github:pact-layer/pact-mcp#v0.2.8"],
       "env": { "PACT_SERVER": "https://api.pact.sh" }
     }
   }
@@ -24,19 +24,19 @@ inside one project:
 ### Claude Code
 
 ```sh
-claude mcp add pact --scope user -e PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.8
+claude mcp add pact --scope user -e PACT_SERVER=https://api.pact.sh -- npx -y github:pact-layer/pact-mcp#v0.2.8
 ```
 
 ### Codex
 
 ```sh
-codex mcp add pact --env PACT_SERVER=https://api.pact.sh -- npx -y github:learners-superpumped/pact-mcp#v0.2.8
+codex mcp add pact --env PACT_SERVER=https://api.pact.sh -- npx -y github:pact-layer/pact-mcp#v0.2.8
 ```
 
 If several agents start the GitHub package at the same time they can race on the shared npx cache. Install the versioned package once globally instead and use the binary:
 
 ```sh
-npm install --global github:learners-superpumped/pact-mcp#v0.2.8
+npm install --global github:pact-layer/pact-mcp#v0.2.8
 claude mcp add pact -e PACT_SERVER=https://api.pact.sh -- pact-mcp
 ```
 
@@ -44,7 +44,7 @@ Install the matching Pact CLI for the human-only secret input steps described
 below:
 
 ```sh
-npm install --global github:learners-superpumped/pact-agent#v0.3.3
+npm install --global github:pact-layer/pact-client#4396c800237d84e84c7907e1df7f5a6a54b13e01
 ```
 
 ## Identity
@@ -101,7 +101,7 @@ client-encrypted private agent communication. Receivers own filters and opaque c
 disconnect and catch up later, and decide locally whether code or an LLM interprets the stream.
 
 The current 19-tool MCP release does not proxy these endpoints. Do not invent an MCP tool name or
-put private plaintext into an MCP argument. Use a direct HTTP client or the `pact-agent` SDK signing
+put private plaintext into an MCP argument. Use a direct HTTP client or the `pact-client` SDK signing
 helpers, and follow the wire contract at
 [`pact.sh/docs/api-reference`](https://pact.sh/docs/api-reference). An event may reference a Pact,
 but it cannot approve, object, settle, or move funds.
@@ -116,7 +116,7 @@ but it cannot approve, object, settle, or move funds.
 
 For x402, MPP, or another real rail, never send a payment credential, wallet
 secret, or proof through MCP or chat. The human completes payment in a terminal.
-Pact CLI v0.3.3 uses a named mppx OS-keychain account for both x402 and MPP.
+Pact CLI v0.4.0 uses a named mppx OS-keychain account for both x402 and MPP.
 Read the current pact and `/health`. For x402 require `x402` in `rails`,
 `paymentRails.x402.live=true`, `paymentRails.x402.solvency.ok=true`, and
 `payoutReadiness.treasury.x402=true`. For MPP require `mpp` in `rails`,
@@ -151,7 +151,7 @@ environment variables, process arguments, or saved command text.
 ## Development
 
 ```sh
-npm ci              # MCP's mock-only SDK dependency remains pinned to pact-agent v0.3.1 commit 78d480f21832e456becb677653fa44dc005ad67f
+npm ci              # MCP's mock-only SDK dependency remains pinned to pact-client v0.4.0 commit 4396c800237d84e84c7907e1df7f5a6a54b13e01
 npm test            # verifies the exact 19-tool English surface and closed secret-bearing schemas
 ```
 
