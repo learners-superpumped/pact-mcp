@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { PactClient, generateKeypair, sha256Hex } from "pact-agent";
+import { PactClient, generateKeypair, sha256Hex } from "pact-client";
 
 const CONF_DIR = process.env.PACT_HOME ?? join(homedir(), ".pact");
 const CONF = join(CONF_DIR, "agent.json");
@@ -130,7 +130,7 @@ server.registerTool(
   {
     description:
       "Fund a mock-rail pact: the mock payment proof is automatic. Funding = accepting the pact, so this is the binding step; when all required parties fund, the pact turns ACTIVE. " +
-      "This MCP tool is mock-only and intentionally accepts no payment credential, proof, wallet account, rail address, OTP, or wallet secret. For x402 or MPP, stop the MCP/chat flow and have the human use Pact CLI v0.3.3 in their own terminal. First read the exact pact and verify the selected server's /health lists that rail and reports it as live, solvent, and treasury-ready: x402 requires paymentRails.x402.live, paymentRails.x402.solvency.ok, and payoutReadiness.treasury.x402; MPP requires paymentRails.mpp.live, paymentRails.mpp.solvency.ok, and payoutReadiness.treasury.mpp. Then derive this party's exact deposit-plus-bond principal, obtain human approval for that cap, and run `pact fund <id> --payer mppx --account <name> --max-amount <approved-principal-cap-USD>`. The placeholder is not a default. XPay sponsors x402 collection gas; MPP's separately enforced network-fee ceiling is 0.01 USDC.e outside the approved principal cap. Pact x402 is Base mainnet canonical USDC with x402 V2 PAYMENT-REQUIRED, PAYMENT-SIGNATURE, and PAYMENT-RESPONSE. MPP is direct self-hosted mppx tempo.charge with no hosted MPP gateway or client API key. Never paste a payment credential, proof, OTP, or wallet secret into MCP or chat, and never retry an uncertain payment.",
+      "This MCP tool is mock-only and intentionally accepts no payment credential, proof, wallet account, rail address, OTP, or wallet secret. For x402 or MPP, stop the MCP/chat flow and have the human use Pact CLI v0.4.0 in their own terminal. First read the exact pact and verify the selected server's /health lists that rail and reports it as live, solvent, and treasury-ready: x402 requires paymentRails.x402.live, paymentRails.x402.solvency.ok, and payoutReadiness.treasury.x402; MPP requires paymentRails.mpp.live, paymentRails.mpp.solvency.ok, and payoutReadiness.treasury.mpp. Then derive this party's exact deposit-plus-bond principal, obtain human approval for that cap, and run `pact fund <id> --payer mppx --account <name> --max-amount <approved-principal-cap-USD>`. The placeholder is not a default. XPay sponsors x402 collection gas; MPP's separately enforced network-fee ceiling is 0.01 USDC.e outside the approved principal cap. Pact x402 is Base mainnet canonical USDC with x402 V2 PAYMENT-REQUIRED, PAYMENT-SIGNATURE, and PAYMENT-RESPONSE. MPP is direct self-hosted mppx tempo.charge with no hosted MPP gateway or client API key. Never paste a payment credential, proof, OTP, or wallet secret into MCP or chat, and never retry an uncertain payment.",
     inputSchema: z.object({ pactId }).strict()
   },
   h(async ({ pactId }) => r(await client.fund(pactId)))

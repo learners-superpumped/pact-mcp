@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import assert from "node:assert";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { generateKeypair } from "pact-agent";
+import { generateKeypair } from "pact-client";
 
 const PKG = dirname(dirname(fileURLToPath(import.meta.url)));
 const SERVER_DIR = process.env.PACT_SERVER_DIR ?? join(PKG, "../..");
